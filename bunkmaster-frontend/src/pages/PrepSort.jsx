@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { confirmCombined, discardCombined, getCombined } from "../api/prep";
 import { listSubjects } from "../api/subjects";
+import { Title } from "../components/motion";
 import "./Prep.css";
 
 const SKIP = "", NEW = "new";
@@ -73,7 +74,7 @@ export default function PrepSort() {
   return (
     <div className="app-shell">
       <Link to="/prep" className="back">Back to Exam prep</Link>
-      <div className="page-head"><div><h1>Check the sorting</h1>
+      <div className="page-head"><div><Title mark="tick" color="green">Check the sorting</Title>
         <p>{file.fileName} holds {rows.length} {rows.length === 1 ? noun[0] : noun[1]}. Fix anything that's wrong, then save.{unknown > 0 && ` ${unknown} ${unknown === 1 ? "isn't" : "aren't"} one of your subjects, so ${unknown === 1 ? "it's" : "they're"} set to not save.`}{noYear > 0 && ` ${noYear} ${noYear === 1 ? "paper needs" : "papers need"} a year: it couldn't be read, so type it in.`}</p></div></div>
       {file.statusNote && <div className="error-banner">{file.statusNote}</div>}
       {error && <div className="error-banner" role="alert">{error}</div>}

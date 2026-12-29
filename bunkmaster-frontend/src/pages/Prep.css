@@ -3,7 +3,7 @@
 .page-head h1 { font-size: 2rem; }
 .page-head p { margin-top: 6px; max-width: 60ch; }
 .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.label { font-family: var(--font-mono); font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ghost); }
+.label { font-family: var(--font-mono); font-size: 0.8rem; color: var(--ghost); }
 .input { width: 100%; background: var(--ink); border: 1px solid var(--line-3); color: var(--paper); border-radius: var(--r-sm); padding: 9px 12px; }
 .btn--link { background: none; border: 0; padding: 4px 6px; color: var(--signal); font-weight: 600; }
 .btn--link:hover { color: var(--signal-2); }
@@ -154,3 +154,28 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--signal); width
 .move { width: auto; max-width: 130px; padding: 6px 8px; font-size: 0.86rem; }
 .syllabus-units { columns: 1; }
 @media (max-width: 640px) { .sort > li { grid-template-columns: 1fr; } }
+
+/* ─── Exam prep in the pen-and-paper style ───────────────────── */
+.prep-subjects { background: none; border: 0; border-radius: 0; border-top: 1px solid var(--line-2); }
+.prep-subjects li + li { border-top: 0; }
+.prep-subjects li { border-bottom: 1px solid var(--line-2); }
+.prep-subjects a { padding: 26px 0; transition: padding 0.35s cubic-bezier(0.2, 0.9, 0.2, 1), background 0.2s; }
+.prep-subjects a:hover { background: var(--pen-yellow); padding-inline: 24px; color: #141414; border-radius: 18px; }
+.prep-subjects a:hover span, .prep-subjects a:hover em { color: #141414; }
+.prep-subjects strong { font-size: clamp(1.5rem, 3.6vw, 2.8rem); letter-spacing: -0.055em; line-height: 1.02; }
+.prep-subjects span { margin-top: 6px; } .prep-subjects em { color: var(--ghost-2); font-weight: 500; } .prep-subjects em.is-ready { color: var(--go); font-weight: 600; }
+.plan-today { border: 0; border-radius: var(--r-xl); padding: 30px 32px 24px; margin-bottom: 40px; }
+.app-shell .plan-today h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -0.055em; }
+.plan-today a { color: var(--pen-yellow); font-weight: 600; }
+.topic__title { font-size: clamp(1.15rem, 2vw, 1.45rem); letter-spacing: -0.03em; line-height: 1.2; }
+.topic__title mark { background: linear-gradient(178deg, transparent 8%, var(--pen-yellow) 12%, var(--pen-yellow) 88%, transparent 94%); }
+.topic__marks { font-size: 1.35rem; letter-spacing: -0.03em; }
+.tabs button { border-radius: 999px; font-size: 1rem; padding: 10px 18px; }
+.back, .plan-facts strong { font-weight: 600; }
+.back { color: var(--ghost-2); }
+.units__bar span { background: var(--pen-blue); }
+.reading { border-color: var(--pen-blue); border-radius: var(--r-md); }
+.drop:hover, .drop--over, .drop:focus-within { border-color: var(--pen-blue); }
+.kinds label { border-radius: 999px; } .kinds label.is-on { border-color: var(--paper); box-shadow: inset 0 0 0 1px var(--paper); background: var(--pen-yellow); }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--paper); } .night input[type="checkbox"] { accent-color: var(--pen-yellow); }
+@media (max-width: 640px) { .plan-today { padding: 22px 18px 14px; border-radius: 26px; } .prep-subjects a { padding: 20px 0; } }

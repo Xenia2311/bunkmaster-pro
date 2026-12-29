@@ -6,6 +6,7 @@ import UploadForm from "../components/UploadForm";
 import PlanView from "../components/PlanView";
 import { listSubjects } from "../api/subjects";
 import { practicePaper } from "../utils/study";
+import { Title } from "../components/motion";
 import "./Prep.css";
 
 const TABS = [["topics", "What to study"], ["plan", "Study plan"], ["practice", "Practice paper"], ["syllabus", "Syllabus"], ["files", "Files"]];
@@ -69,7 +70,7 @@ export default function PrepSubject() {
     <div className="app-shell">
       <Link to="/prep" className="back no-print">All subjects</Link>
       <div className="page-head no-print">
-        <h1>{data.subject.name}</h1>
+        <Title mark="underline" color="yellow" className="is-long">{data.subject.name}</Title>
         <div className="row">
           {(types.length > 1 || exam) && (
             <select className="input exam-filter" value={exam} onChange={(e) => go("exam", e.target.value)} aria-label="Exam type">

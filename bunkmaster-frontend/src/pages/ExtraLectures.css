@@ -53,7 +53,7 @@
 
 .el-attendance__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 8px;
 }
 
@@ -181,7 +181,7 @@
 
 .el-attendance-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 6px;
 }
 
@@ -207,7 +207,7 @@
 }
 
 .el-att-roll {
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   color: var(--ghost);
   min-width: 30px;
   flex-shrink: 0;
@@ -232,7 +232,7 @@
 /* ─── Form member roll number ────────────────────────────────── */
 
 .el-member__roll {
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   color: var(--ghost);
   min-width: 30px;
   flex-shrink: 0;

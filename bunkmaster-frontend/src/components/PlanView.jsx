@@ -48,7 +48,7 @@ export default function PlanView({ sectionId, subjects, only, compact = false, o
     const now = days.find((d) => d.date === today);
     if (!facts.length) return null;
     return (
-      <section className="surface plan-today">
+      <section className="surface plan-today night">
         <div className="page-head"><h2>Today's plan</h2><Link to="/prep/plan">Full plan</Link></div>
         {error && <div className="error-banner">{error}</div>}
         {now?.exams.length > 0 && <p>Exam today: {now.exams.join(", ")}</p>}

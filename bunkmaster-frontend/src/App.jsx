@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import { RequireAuth, RequireSection } from "./components/RequireAuth";
 import NavBar from "./components/NavBar";
+import { MotionLayer } from "./components/motion";
 
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -27,6 +28,7 @@ export default function App() {
 
   return (
     <>
+      <MotionLayer />
       <NavBar />
       <Routes>
         {/* Public routes */}

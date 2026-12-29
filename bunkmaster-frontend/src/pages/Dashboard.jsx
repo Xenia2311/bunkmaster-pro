@@ -5,7 +5,10 @@ import { ApiError } from "../api/client";
 import SubjectTicket from "../components/SubjectTicket";
 import AttendanceGauge from "../components/AttendanceGauge";
 import { getQuip, getZone } from "../utils/quips";
+import { Link } from "react-router-dom";
+import { Count, Fill, Pen, Words } from "../components/motion";
 import "../styles/page.css";
+import "./Prep.css";
 import "./Dashboard.css";
 
 const DEFAULT_TARGET = 75;
@@ -66,87 +69,68 @@ export default function Dashboard() {
     return "Good evening";
   };
 
+  // One sentence that says what to do about it
+  const low = stats.filter((s) => s.conducted > 0 && s.attended * 100 < target * s.conducted).sort((a, b) => a.percentage - b.percentage);
+  const names = low.slice(0, 3).map((s) => s.name);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  const verdict = !overall.conducted ? "No classes counted yet. Your numbers start with the first one."
+    : low.length ? `${list} ${names.length > 1 ? "are" : "is"} below ${target}%.${low.length > 3 ? ` So are ${low.length - 3} more.` : ""} Go to ${names.length > 1 ? "those" : "that one"} first.`
+      : `Every subject is above ${target}%. You've earned some room. Spend it wisely.`;
+
   return (
-    <div className="app-shell">
-      {/* ── Header ── */}
-      <div className="dash-header">
-        <div className="dash-header__left">
-          <div className="dash-header__eyebrow eyebrow">Dashboard</div>
-          <h1>{greeting()}{user ? `, ${user.name.split(" ")[0]}` : ""}</h1>
-          <p>Live attendance — derived from your timetable & check-ins, no manual tallying.</p>
-        </div>
-        <div className="dash-header__actions">
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label style={{ fontSize: "0.65rem" }}>Target %</label>
-            <input
-              type="number" min="0" max="100" value={target}
-              onChange={(e) => setTarget(Number(e.target.value) || 0)}
-              style={{ width: 72, padding: "6px 10px", borderRadius: "var(--r-sm)", background: "var(--ink-2)", border: "1px solid var(--line-3)", color: "var(--paper)", fontFamily: "var(--font-mono)" }}
-            />
-          </div>
-          <button className="btn btn--ghost" onClick={handleSync} disabled={syncing}>
-            {syncing ? "Syncing…" : "↻ Sync"}
-          </button>
+    <div className="app-shell dash">
+      <div className="dash-top">
+        <Words as="p" className="dash-hello">{`${greeting()}${user ? `, ${user.name.split(" ")[0]}` : ""}`}</Words>
+        <div className="dash-top__actions">
+          <label className="dash-target">Target
+            <input type="number" min="0" max="100" value={target} onChange={(e) => setTarget(Number(e.target.value) || 0)} aria-label="Target percentage" />%
+          </label>
+          <button className="btn btn--ghost" onClick={handleSync} disabled={syncing}>{syncing ? "Syncing…" : "Sync"}</button>
         </div>
       </div>
 
       {error && <div className="error-banner">{error}</div>}
 
-      {/* ── Overview hero ── */}
-      <div className={`dash-overview dash-overview--${zone}`}>
-        <div className="dash-overview__text">
-          <div className="dash-overview__label eyebrow">Overall attendance</div>
-          <div className="dash-overview__pct">
-            {overall.pct.toFixed(1)}<span style={{ fontSize: "2rem" }}>%</span>
-          </div>
-          <p className="dash-overview__quip">&ldquo;{quip}&rdquo;</p>
-          <div className="dash-overview__target">
-            <span className="stat-pill stat-pill--go">{overall.safe} safe</span>
-            {overall.atRisk > 0 && (
-              <span className="stat-pill stat-pill--signal">{overall.atRisk} at risk</span>
-            )}
-            <span className="stat-pill stat-pill--ghost">{stats.length} subjects</span>
-          </div>
+      <section className={`dash-hero dash-hero--${zone}`}>
+        <div>
+          <h1 className="dash-hero__pct"><span className="sr-only">Overall attendance </span><Count value={overall.pct} decimals={1} /><i>%</i>
+            {overall.conducted > 0 && <Pen mark="circle" color={overall.pct >= target ? "green" : "red"} width={3.2} delay={650} />}</h1>
+          <p className="dash-hero__label">Overall attendance</p>
+          <p className="dash-hero__quip">{quip}</p>
         </div>
-        <div className="dash-overview__gauge">
-          <AttendanceGauge percentage={overall.pct} target={target} size="lg" />
-        </div>
-      </div>
+        <AttendanceGauge percentage={overall.pct} target={target} size="lg" />
+      </section>
 
-      {/* ── Mini ribbon ── */}
       {stats.length > 0 && (
-        <div className="dash-ribbon">
-          <div className="dash-ribbon__item">
-            <div className="dash-ribbon__val text-paper">{overall.attended}</div>
-            <div className="dash-ribbon__label eyebrow">Attended</div>
-          </div>
-          <div className="dash-ribbon__item">
-            <div className="dash-ribbon__val text-paper">{overall.conducted}</div>
-            <div className="dash-ribbon__label eyebrow">Conducted</div>
-          </div>
-          <div className="dash-ribbon__item">
-            <div className="dash-ribbon__val text-go">{overall.safe}</div>
-            <div className="dash-ribbon__label eyebrow">Subjects safe</div>
-          </div>
-          <div className="dash-ribbon__item">
-            <div className={`dash-ribbon__val ${overall.atRisk > 0 ? "text-signal" : "text-ghost"}`}>{overall.atRisk}</div>
-            <div className="dash-ribbon__label eyebrow">At risk</div>
-          </div>
-        </div>
+        <dl className="dash-counts">
+          {[["Attended", overall.attended], ["Held so far", overall.conducted], [overall.safe === 1 ? "Subject safe" : "Subjects safe", overall.safe, "go"], ["At risk", overall.atRisk, overall.atRisk ? "signal" : ""]].map(([k, v, c]) => (
+            <div key={k}><dd className={c ? `text-${c}` : ""}><Count value={v} /></dd><dt>{k}</dt></div>
+          ))}
+        </dl>
       )}
 
-      {/* ── Subject tickets ── */}
+      {!loading && stats.length > 0 && <Fill className="dash-verdict fill--wide">{verdict}</Fill>}
+
       {loading ? (
         <p className="text-ghost">Loading your stats…</p>
       ) : stats.length === 0 && !error ? (
-        <div className="dash-empty">
-          <h3>No subjects yet</h3>
-          <p>Ask your CR/SR to add subjects and fill in the timetable — or head to Admin if that's you.</p>
+        <div className="empty">
+          <h2>No subjects yet</h2>
+          <p>Ask your class rep to add subjects and fill in the timetable, or open Admin if that's you.</p>
         </div>
-      ) : (
-        <div className="dash-grid">
-          {stats.map((s) => <SubjectTicket key={s.subjectId} stat={s} target={target} />)}
-        </div>
+      ) : stats.length > 0 && (
+        <section className="dash-subjects night bleed">
+          <Words as="h2">Subject by subject</Words>
+          <ul>{stats.map((s) => <SubjectTicket key={s.subjectId} stat={s} target={target} />)}</ul>
+        </section>
+      )}
+
+      {!loading && stats.length > 0 && (
+        <section className="dash-next">
+          <span className="dash-next__line"><Words as="h2">Exams don't bunk.</Words><Pen mark="underline" color="yellow" width={8} delay={500} /></span>
+          <p>See what keeps getting asked, and what to study today.</p>
+          <div className="row"><Link className="btn btn--primary" to="/prep">Open exam prep</Link><Link className="btn btn--ghost" to="/today">Mark today's classes</Link></div>
+        </section>
       )}
     </div>
   );

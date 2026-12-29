@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { getTimetable, updateTimetableSlot } from "../api/timetable";
 import { listSubjects } from "../api/subjects";
 import { DAY_NAMES, TIME_SLOTS } from "../utils/dates";
+import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./Timetable.css";
 
@@ -158,7 +159,7 @@ export default function Timetable() {
       <div className="timetable-topbar">
         <div>
           <div className="eyebrow">Weekly schedule</div>
-          <h1>Timetable</h1>
+          <Title mark="arrow" color="blue">Timetable</Title>
           <p>
             {isClassAdmin
               ? "Edit freely — click Save once when done. No waiting between changes."

@@ -6,6 +6,7 @@ import {
   deleteAnnouncement,
 } from "../api/announcements";
 import { todayISO, formatFriendlyDate } from "../utils/dates";
+import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./NoticeBoard.css";
 
@@ -55,7 +56,7 @@ export default function NoticeBoard() {
       <div className="nb-header">
         <div>
           <div className="eyebrow">Section</div>
-          <h1>Notice Board</h1>
+          <Title mark="underline" color="yellow">Notice Board</Title>
           <p>Tests, quizzes, assignments and class announcements.</p>
         </div>
         {isClassAdmin && (

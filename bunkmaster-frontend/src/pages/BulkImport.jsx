@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { bulkImportMembers } from "../api/bulkImport";
+import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./BulkImport.css";
 
@@ -77,7 +78,7 @@ export default function BulkImport() {
   return (
     <div className="app-shell">
       <div className="eyebrow">Admin</div>
-      <h1 className="page-title">Import classmates</h1>
+      <Title mark="arrow" color="green" className="page-title">Import classmates</Title>
       <p className="page-sub">
         Pre-register your whole class at once. Each person gets a one-time
         password, which they replace at first login. Roll number is optional — add it as a 3rd column.

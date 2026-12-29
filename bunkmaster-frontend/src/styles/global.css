@@ -1,50 +1,71 @@
-/* ─── Design tokens ─────────────────────────────────────────── */
+/* ─── Colours, type and shape: change the whole app from here ─────
+   --ink is the page background and --paper is the text on it. */
 :root {
-  --ink:        #0e0c0a;
-  --ink-1:      #171310;
-  --ink-2:      #221e1a;
-  --ink-3:      #2e2924;
+  --ink:        #fbfbf8;
+  --ink-1:      #ffffff;
+  --ink-2:      #f1f1ec;
+  --ink-3:      #e4e4dd;
 
-  --paper:      #f4ede0;
-  --paper-2:    #e8ddd0;
+  --paper:      #141414;
+  --paper-2:    #2d2d2b;
 
-  --signal:     #ff4f2b;
-  --signal-2:   #ff7a5a;
-  --signal-glow:rgba(255,79,43,0.28);
+  /* The pen case: marks drawn over the page, never used for reading text */
+  --pen-red:    #ff4a2b;
+  --pen-blue:   #2b6cff;
+  --pen-yellow: #ffd02b;
+  --pen-green:  #17b26a;
 
-  --go:         #29e08c;
-  --go-glow:    rgba(41,224,140,0.22);
-  --caution:    #ffbb33;
-  --caution-glow:rgba(255,187,51,0.22);
+  /* The same colours, dark enough to read */
+  --signal:     #cf3413;
+  --signal-2:   #a92608;
+  --signal-glow:rgba(255,74,43,0.18);
+  --go:         #0b7a45;
+  --go-glow:    rgba(23,178,106,0.18);
+  --caution:    #8a5a00;
+  --caution-glow:rgba(255,208,43,0.32);
 
-  --ghost:      #7a7268;
-  --ghost-2:    #a09890;
+  --ghost:      #6a6a64;
+  --ghost-2:    #55554f;
 
-  --line:       rgba(244,237,224,0.08);
-  --line-2:     rgba(244,237,224,0.16);
-  --line-3:     rgba(244,237,224,0.28);
+  --line:       rgba(20,20,20,0.08);
+  --line-2:     rgba(20,20,20,0.13);
+  --line-3:     rgba(20,20,20,0.26);
+  --line-strong:rgba(20,20,20,0.12);
+  --ink-soft:   var(--ink-2);
 
-  --font-display:"Space Grotesk", "Inter", sans-serif;
-  --font-body:  "Inter", system-ui, sans-serif;
-  --font-mono:  "JetBrains Mono", "Courier New", monospace;
+  --font-display:"Bricolage Grotesque Variable", "Segoe UI", sans-serif;
+  --font-body:  "Instrument Sans Variable", system-ui, sans-serif;
+  --font-mono:  var(--font-body); /* figures line up through tabular numbers */
 
   --r-xs: 6px;
-  --r-sm: 10px;
+  --r-sm: 12px;
   --r-md: 16px;
-  --r-lg: 24px;
+  --r-lg: 22px;
   --r-xl: 32px;
+  --radius-md: var(--r-md);
 
-  --shadow-sm:  0 2px 8px rgba(0,0,0,0.3);
-  --shadow-md:  0 8px 24px rgba(0,0,0,0.4);
-  --shadow-lg:  0 20px 48px rgba(0,0,0,0.5);
+  --shadow-sm:  0 2px 8px rgba(20,20,20,0.05);
+  --shadow-md:  0 10px 30px rgba(20,20,20,0.07);
+  --shadow-lg:  0 24px 60px rgba(20,20,20,0.13);
 
-  --max-w: 1080px;
+  --max-w: 1180px;
 }
+
+/* A black sheet: put class="night" on any section */
+.night {
+  --ink: #141413; --ink-1: #1d1d1b; --ink-2: #262624; --ink-3: #34342f;
+  --paper: #fafaf5; --paper-2: #e2e2da;
+  --signal: #ff7a5e; --signal-2: #ff9a84; --go: #3ddc8e; --caution: #ffd02b;
+  --ghost: #a3a39a; --ghost-2: #bdbdb3;
+  --line: rgba(250,250,245,0.1); --line-2: rgba(250,250,245,0.17); --line-3: rgba(250,250,245,0.32); --line-strong: rgba(250,250,245,0.16);
+  background: var(--ink); color: var(--paper);
+}
+/* Let a section run edge to edge inside a page */
+.bleed { margin-inline: calc(50% - 50vw); padding-inline: max(24px, calc(50vw - var(--max-w) / 2 + 24px)); }
 
 /* ─── Reset ──────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-html { scroll-behavior: smooth; }
 
 body {
   font-family: var(--font-body);
@@ -52,22 +73,20 @@ body {
   color: var(--paper);
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
-  background-image:
-    radial-gradient(ellipse 60% 40% at 80% -10%, color-mix(in srgb, var(--signal) 12%, transparent) 0%, transparent 60%),
-    radial-gradient(ellipse 50% 35% at -5% 80%,  color-mix(in srgb, var(--go) 7%, transparent) 0%, transparent 55%);
-  background-attachment: fixed;
+  overflow-x: clip;
+  font-variant-numeric: tabular-nums;
 }
 
 #root { min-height: 100vh; }
 
 h1,h2,h3,h4,h5 {
   font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
 }
 
-p { line-height: 1.6; color: var(--ghost-2, #a09890); }
+p { line-height: 1.6; color: var(--ghost-2); }
 
 a { color: var(--signal); text-decoration: none; }
 a:hover { color: var(--signal-2); }
@@ -76,7 +95,7 @@ button { font-family: var(--font-body); cursor: pointer; }
 input, select, textarea { font-family: var(--font-body); }
 
 :focus-visible {
-  outline: 2px solid var(--signal);
+  outline: 2.5px solid var(--pen-blue);
   outline-offset: 3px;
   border-radius: var(--r-sm);
 }
@@ -92,15 +111,13 @@ input, select, textarea { font-family: var(--font-body); }
 .app-shell {
   max-width: var(--max-w);
   margin: 0 auto;
-  padding: 32px 24px 96px;
+  padding: 36px 24px 120px;
 }
 
 /* ─── Typography helpers ─────────────────────────────────────── */
 .eyebrow {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-size: 0.86rem;
   color: var(--ghost);
 }
 
@@ -143,10 +160,11 @@ input, select, textarea { font-family: var(--font-body); }
   gap: 8px;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.875rem;
-  border: 1px solid transparent;
-  border-radius: var(--r-md);
-  padding: 11px 22px;
+  font-size: 0.95rem;
+  letter-spacing: -0.01em;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  padding: 12px 24px;
   transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease, background 0.12s ease;
   white-space: nowrap;
 }
@@ -154,28 +172,27 @@ input, select, textarea { font-family: var(--font-body); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .btn--primary {
-  background: var(--signal);
-  color: #fff;
-  box-shadow: 0 4px 16px var(--signal-glow);
+  background: var(--paper);
+  color: var(--ink);
 }
 .btn--primary:hover:not(:disabled) {
-  background: var(--signal-2);
-  box-shadow: 0 6px 24px var(--signal-glow);
+  background: var(--pen-blue);
+  color: #fff;
+  transform: rotate(-1.5deg) scale(1.03);
 }
 
 .btn--go {
   background: var(--go);
   color: var(--ink);
-  box-shadow: 0 4px 16px var(--go-glow);
 }
-.btn--go:hover:not(:disabled) { box-shadow: 0 6px 24px var(--go-glow); }
+.btn--go:hover:not(:disabled) { transform: rotate(-1.5deg) scale(1.03); }
 
 .btn--ghost {
   background: transparent;
   border-color: var(--line-3);
   color: var(--paper);
 }
-.btn--ghost:hover:not(:disabled) { border-color: var(--signal); color: var(--signal); }
+.btn--ghost:hover:not(:disabled) { border-color: var(--paper); background: var(--paper); color: var(--ink); }
 
 .btn--caution {
   background: var(--caution);
@@ -185,9 +202,8 @@ input, select, textarea { font-family: var(--font-body); }
 .btn--block { width: 100%; }
 
 .btn--sm {
-  font-size: 0.78rem;
-  padding: 7px 14px;
-  border-radius: var(--r-sm);
+  font-size: 0.86rem;
+  padding: 8px 16px;
 }
 
 /* ─── Form fields ────────────────────────────────────────────── */
@@ -200,28 +216,27 @@ input, select, textarea { font-family: var(--font-body); }
 
 .field label {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ghost);
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--ghost-2);
 }
 
 .field input,
 .field select,
 .field textarea {
-  background: var(--ink);
+  background: var(--ink-1);
   border: 1px solid var(--line-3);
   color: var(--paper);
   border-radius: var(--r-sm);
-  padding: 11px 14px;
-  font-size: 0.92rem;
+  padding: 12px 14px;
+  font-size: 1rem;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .field input:focus,
 .field select:focus,
 .field textarea:focus {
-  border-color: var(--signal);
-  box-shadow: 0 0 0 3px var(--signal-glow);
+  border-color: var(--pen-blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pen-blue) 22%, transparent);
   outline: none;
 }
 
@@ -254,7 +269,7 @@ input, select, textarea { font-family: var(--font-body); }
   padding: 5px 12px;
   border-radius: 999px;
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 700;
 }
 .stat-pill--go     { background: color-mix(in srgb, var(--go) 12%, transparent); color: var(--go);     border: 1px solid color-mix(in srgb, var(--go) 30%, transparent); }
@@ -281,7 +296,7 @@ input, select, textarea { font-family: var(--font-body); }
 
   /* Buttons */
   .btn { padding: 10px 16px; font-size: 0.82rem; }
-  .btn--sm { padding: 7px 12px; font-size: 0.75rem; }
+  .btn--sm { padding: 7px 12px; font-size: 0.8rem; }
 
   /* Fields */
   .field input,
@@ -297,3 +312,9 @@ input, select, textarea { font-family: var(--font-body); }
 }
 
 /* Bottom nav padding is handled in NavBar.css */
+
+/* ─── Page titles ────────────────────────────────────────────── */
+.app-shell h1 { font-size: clamp(2.5rem, 7vw, 5.2rem) !important; line-height: 0.98; letter-spacing: -0.055em; margin: 6px 0 14px; text-wrap: balance; }
+.app-shell h1.is-long { font-size: clamp(2.1rem, 5vw, 3.8rem) !important; }
+.app-shell h2 { font-size: clamp(1.45rem, 3vw, 2.1rem); }
+::selection { background: var(--pen-yellow); color: #141414; }

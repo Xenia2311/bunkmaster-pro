@@ -9,6 +9,7 @@ import {
 import { getMembers } from "../api/attendance";
 import { listSubjects } from "../api/subjects";
 import { todayISO, formatFriendlyDate } from "../utils/dates";
+import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./ExtraLectures.css";
 
@@ -88,7 +89,7 @@ export default function ExtraLectures() {
       <div className="el-header">
         <div>
           <div className="eyebrow">Attendance</div>
-          <h1>Extra Lectures</h1>
+          <Title mark="scribble" color="green">Extra Lectures</Title>
           <p>Log lectures held on holidays or weekends and take attendance immediately.</p>
         </div>
         <button className="btn btn--primary" onClick={() => setShowForm((v) => !v)}>

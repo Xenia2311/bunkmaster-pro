@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { changePassword } from "../api/bulkImport";
 import { setToken } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { Title } from "../components/motion";
 import "../styles/page.css";
 
 export default function ChangePassword() {
@@ -37,7 +38,7 @@ export default function ChangePassword() {
   return (
     <div className="app-shell" style={{ maxWidth: 480 }}>
       <div className="eyebrow">Account</div>
-      <h1 className="page-title">Change password</h1>
+      <Title mark="underline" color="yellow" className="page-title">Change password</Title>
       <p className="page-sub">
         {user?.name ? `Logged in as ${user.name}.` : ""} {forced ? "Your CR gave you a one-time password. Replace it with one only you know." : "You'll be logged out on your other devices."}
       </p>

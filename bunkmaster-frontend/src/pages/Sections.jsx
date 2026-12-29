@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { createSection, joinSection, updateMyBatch } from "../api/sections";
 import { ApiError } from "../api/client";
+import { Title } from "../components/motion";
 import "./Sections.css";
 
 const BRANCHES = ["CST", "CS", "IT", "AI", "DS", "ENC", "ECE", "EEE", "ME", "CE", "OTHER"];
@@ -85,7 +86,7 @@ export default function Sections() {
   return (
     <div className="app-shell">
       <div className="eyebrow">Classes</div>
-      <h1 className="page-title">Your classes</h1>
+      <Title mark="underline" color="yellow" className="page-title">Your classes</Title>
       <p className="page-sub">
         Join an existing class with a code from your CR/SR, or create a new one.
       </p>

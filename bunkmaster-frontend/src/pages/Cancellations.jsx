@@ -8,6 +8,7 @@ import {
   removeMakeup,
 } from "../api/cancellations";
 import { formatFriendlyDate, shiftDate, todayISO, DAY_NAMES, TIME_SLOTS } from "../utils/dates";
+import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./Cancellations.css";
 
@@ -93,7 +94,7 @@ export default function Cancellations() {
   return (
     <div className="app-shell">
       <div className="eyebrow">Cancellations &amp; reschedules</div>
-      <h1 className="page-title">Make-up classes</h1>
+      <Title mark="arrow" color="red" className="page-title">Make-up classes</Title>
       <p className="page-sub">
         {isClassAdmin
           ? "Cancelled lectures show up here. Find a free slot or undo a mistake."

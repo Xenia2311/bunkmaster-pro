@@ -1,85 +1,47 @@
-.auth-page {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background-image:
-    radial-gradient(ellipse 55% 45% at 5% 10%, color-mix(in srgb, var(--signal) 15%, transparent), transparent 55%),
-    radial-gradient(ellipse 45% 40% at 95% 90%, color-mix(in srgb, var(--go) 8%, transparent), transparent 50%);
-}
+.land { overflow-x: clip; }
+.land__hero { --mx: 0; --my: 0; position: relative; max-width: 1320px; margin: 0 auto; min-height: 100svh; padding: 26px 32px 48px; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(330px, 400px); grid-template-rows: auto auto 1fr; column-gap: 56px; }
+.land__brand { grid-column: 1 / -1; display: flex; align-items: center; gap: 11px; font-family: var(--font-display); font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; margin-bottom: clamp(28px, 7vh, 80px); }
+.land__title { font-size: clamp(3.3rem, 8.6vw, 8.2rem); font-weight: 700; line-height: 0.9; letter-spacing: -0.07em; }
+.land__title > * { display: block; }
+.land__line { position: relative; width: fit-content; }
+.land__line .pen { position: absolute; left: 0; bottom: -0.12em; width: 100%; height: 0.42em; z-index: -1; }
+.land__say p { font-size: 1.2rem; max-width: 38ch; margin-top: 34px; color: var(--ghost-2); }
+.land__form { grid-column: 2; grid-row: 2 / 4; align-self: start; }
+.land__float { grid-column: 1; position: relative; min-height: 250px; }
+.note { position: absolute; background: var(--ink-1); border-radius: 18px; padding: 14px 22px 15px; box-shadow: 0 0 0 1px var(--line), var(--shadow-lg); animation: bob 7s ease-in-out infinite alternate; }
+.note span { display: block; font-size: 0.9rem; color: var(--ghost-2); }
+.note b { font-family: var(--font-display); font-weight: 700; font-size: 1.9rem; letter-spacing: -0.05em; line-height: 1.1; }
+.note--a { left: 2%; top: 74px; --r: -6deg; --k: 26px; } .note--b { left: 33%; top: 128px; --r: 4deg; --k: -20px; background: var(--pen-yellow); animation-delay: -3s; } .note--b span { color: #4a3b00; }
+.note--c { left: 62%; top: 52px; --r: -3deg; --k: 34px; animation-delay: -5s; }
+.note { rotate: var(--r); translate: calc(var(--mx) * var(--k)) calc(var(--my) * var(--k)); transition: translate 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes bob { from { transform: translateY(-7px); } to { transform: translateY(8px); } }
+.note--a .pen { position: absolute; left: 2%; bottom: 2px; width: 96%; height: 56%; } .note--c .pen { position: absolute; right: -24px; top: -26px; width: 52px; }
+.land__scribble { position: absolute; left: 23%; top: 40px; width: 150px; } .land__aplus { position: absolute; left: 55%; top: 178px; width: 84px; rotate: -10deg; }
 
-.auth-card {
-  width: 100%;
-  max-width: 420px;
-  padding: 36px;
-}
+.auth-card { width: 100%; padding: 32px; border: 0; border-radius: 28px; box-shadow: 0 0 0 1px var(--line), var(--shadow-lg); }
+.auth-card h2 { font-size: 2.1rem; margin-bottom: 6px; }
+.auth-card__sub { margin-bottom: 24px; }
+.auth-card__footer { text-align: center; color: var(--ghost-2); margin-top: 20px; }
+.auth-card__footer a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; color: var(--paper); }
 
-.auth-card__brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 28px;
-}
+.land__night { padding: clamp(60px, 10vw, 130px) max(32px, calc(50vw - 628px)); display: grid; gap: clamp(40px, 7vw, 90px); }
+.land__night .fill { font-size: clamp(2.1rem, 5.6vw, 5rem); }
+.land__list { max-width: 1320px; margin: 0 auto; padding: clamp(50px, 8vw, 110px) 32px; }
+.land__row { display: grid; grid-template-columns: minmax(0, 1.2fr) 150px minmax(0, 1fr); gap: 32px; align-items: center; padding: 30px 0; border-bottom: 1px solid var(--line-2); }
+.land__row h2 { font-size: clamp(2.2rem, 5vw, 4.4rem); letter-spacing: -0.06em; line-height: 1; }
+.land__row .pen { height: 62px; justify-self: center; width: 130px; } .land__row p { font-size: 1.1rem; max-width: 42ch; }
+.land__end { text-align: center; padding: clamp(50px, 9vw, 130px) 24px clamp(80px, 12vw, 170px); }
+.land__end h2 { font-size: clamp(2.6rem, 7.6vw, 7rem); letter-spacing: -0.065em; line-height: 0.95; max-width: 11ch; margin: 0 auto 38px; }
+.land__cta { font-size: 1.2rem; padding: 18px 34px; }
 
-.auth-card__brand-mark {
-  width: 44px;
-  height: 44px;
-  background: var(--signal);
-  border-radius: var(--r-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 1.1rem;
-  color: #fff;
-  box-shadow: 0 4px 16px var(--signal-glow);
-  flex-shrink: 0;
-}
-
-.auth-card__brand-text {}
-
-.auth-card__brand-name {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 1.15rem;
-  color: var(--paper);
-  line-height: 1.1;
-}
-
-.auth-card__brand-tagline {
-  font-size: 0.7rem;
-  color: var(--ghost);
-  margin-top: 2px;
-}
-
-.auth-card h2 {
-  font-size: 1.6rem;
-  margin-bottom: 6px;
-  color: var(--paper);
-}
-
-.auth-card__sub {
-  font-size: 0.88rem;
-  margin-bottom: 28px;
-  color: var(--ghost-2);
-}
-
-.auth-divider {
-  border: none;
-  border-top: 1px solid var(--line-2);
-  margin: 20px 0;
-}
-
-.auth-card__footer {
-  text-align: center;
-  font-size: 0.85rem;
-  color: var(--ghost-2);
-  margin-top: 20px;
-}
-
-@media (max-width: 480px) {
-  .auth-card { padding: 24px 18px; }
-  .auth-card h2 { font-size: 1.35rem; }
+@media (max-width: 980px) {
+  .land__hero { display: flex; flex-direction: column; padding: 18px 20px 40px; min-height: 0; }
+  .land__brand { margin-bottom: 26px; }
+  .land__title { font-size: clamp(3rem, 15.2vw, 6.4rem); }
+  .land__say p { font-size: 1.05rem; margin: 26px 0 28px; }
+  .land__form { order: 3; align-self: stretch; max-width: 460px; } .land__float { order: 4; min-height: 240px; margin-top: 12px; }
+  .note { padding: 11px 16px; } .note b { font-size: 1.4rem; } .note--b { left: 30%; } .note--c { left: 56%; } .land__scribble { width: 100px; }
+  .auth-card { padding: 24px 20px; }
+  .land__night, .land__list { padding-inline: 20px; }
+  .land__row { grid-template-columns: 1fr 84px; gap: 10px 16px; padding: 24px 0; } .land__row .pen { height: 44px; } .land__row p { grid-column: 1 / -1; }
 }

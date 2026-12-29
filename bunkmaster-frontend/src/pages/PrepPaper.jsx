@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { addQuestion, deleteQuestion, getQuestions, updateQuestion } from "../api/prep";
+import { Title } from "../components/motion";
 import "./Prep.css";
 
 /** Check what was read from a paper, and fix anything the scan got wrong */
@@ -25,7 +26,7 @@ export default function PrepPaper() {
     <div className="app-shell">
       <Link to={`/prep/${doc.subjectId}?tab=files`} className="back">Back to files</Link>
       <div className="page-head">
-        <div><h1>{doc.title}</h1>
+        <div><Title mark="underline" color="yellow" className="is-long">{doc.title}</Title>
           <p>{questions.length} questions, {total} marks including any choices.{missing > 0 && ` ${missing} ${missing === 1 ? "has" : "have"} no marks.`} {doc.canEdit ? "Fix anything that was read wrongly; the analysis updates straight away." : ""}</p></div>
         {doc.canEdit && editing !== "new" && <button className="btn btn--primary" onClick={() => setEditing("new")}>Add a question</button>}
       </div>

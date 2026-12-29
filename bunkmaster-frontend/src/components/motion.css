@@ -1,0 +1,32 @@
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Words that rise into a heading */
+.words__clip { display: inline-block; overflow: hidden; vertical-align: top; padding: 0.06em 0.05em 0.16em; margin: -0.06em -0.05em -0.16em; }
+.words__w { display: inline-block; transform: translateY(115%) rotate(5deg); transform-origin: 0 100%; transition: transform 0.75s cubic-bezier(0.2, 0.9, 0.2, 1); }
+.words.is-in .words__w { transform: none; }
+
+/* Statement that fills in as you scroll */
+.fill { font-family: var(--font-display); font-weight: 600; font-size: clamp(1.9rem, 5vw, 4rem); line-height: 1.08; letter-spacing: -0.045em; color: var(--paper); max-width: 18ch; text-wrap: balance; }
+.fill--wide { max-width: 24ch; }
+.fill span { opacity: 0.16; transition: opacity 0.35s ease; }
+.fill span.on { opacity: 1; }
+
+/* Pen marks */
+.pen { overflow: visible; fill: none; stroke: var(--pen-red); stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.pen path { stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transition: stroke-dashoffset 0.85s cubic-bezier(0.5, 0, 0.2, 1), opacity 0.01s; }
+.pen.is-in path { stroke-dashoffset: 0; opacity: 1; }
+.pen--blue { stroke: var(--pen-blue); } .pen--yellow { stroke: var(--pen-yellow); } .pen--green { stroke: var(--pen-green); } .pen--paper { stroke: var(--paper); }
+
+.dots { display: block; width: 100%; height: clamp(170px, 34vw, 430px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .words__w { transform: none; } .fill span { opacity: 1; } .pen path { stroke-dashoffset: 0; opacity: 1; }
+}
+@media print { .words__w { transform: none; } .pen { display: none; } }
+
+/* Page heading with its mark */
+.title { position: relative; width: fit-content; max-width: 100%; }
+.title .pen--underline { position: absolute; left: 0; bottom: -4px; width: min(100%, 420px); height: 22px; z-index: -1; }
+.title__mark:not(.pen--underline) { position: absolute; left: calc(100% + 18px); top: 50%; width: clamp(46px, 7vw, 92px); translate: 0 -58%; }
+@media (max-width: 640px) { .title__mark:not(.pen--underline) { left: calc(100% + 8px); } }
+@media (max-width: 640px) { .title { max-width: calc(100% - 62px); } .title:has(.pen--underline) { max-width: 100%; } .title__mark:not(.pen--underline) { width: 50px; } }

@@ -5,6 +5,7 @@ import { discardCombined, listCombined, listDocuments } from "../api/prep";
 import { listSubjects } from "../api/subjects";
 import PlanView from "../components/PlanView";
 import UploadForm from "../components/UploadForm";
+import { Title } from "../components/motion";
 import "./Prep.css";
 
 export default function Prep() {
@@ -41,7 +42,7 @@ export default function Prep() {
     <div className="app-shell">
       <div className="page-head">
         <div>
-          <h1>Exam prep</h1>
+          <Title mark="aplus" color="red">Exam prep</Title>
           <p>Add past papers, notes and books. BunkMaster finds what keeps getting asked and where to read it.</p>
         </div>
         {subjects?.length > 0 && !uploading && <div className="row"><Link className="btn btn--ghost" to="/prep/plan">Study plan</Link><button className="btn btn--primary" onClick={() => setUploading(true)}>Upload a file</button></div>}
@@ -78,7 +79,7 @@ export default function Prep() {
                 <Link to={`/prep/${s.id}`}>
                   <strong>{s.name}</strong>
                   <span>{say(papers, "past paper", "past papers")}, {say(sources, "set of notes or book", "notes and books")}</span>
-                  <em>{busy ? `Reading ${say(busy, "file", "files")}…` : papers >= 3 ? "Ready to analyse" : papers === 0 && docs.some((d) => d.subjectId === s.id && d.status === "ready") ? "Topics ready, no past papers" : papers === 0 ? "Start with papers or a syllabus" : `${say(3 - papers, "more paper", "more papers")} for likely topics`}</em>
+                  <em className={!busy && papers >= 3 ? "is-ready" : ""}>{busy ? `Reading ${say(busy, "file", "files")}…` : papers >= 3 ? "Ready to analyse" : papers === 0 && docs.some((d) => d.subjectId === s.id && d.status === "ready") ? "Topics ready, no past papers" : papers === 0 ? "Start with papers or a syllabus" : `${say(3 - papers, "more paper", "more papers")} for likely topics`}</em>
                 </Link>
               </li>
             );

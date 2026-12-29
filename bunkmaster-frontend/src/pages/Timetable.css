@@ -22,9 +22,7 @@
   align-items: center;
   gap: 6px;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.8rem;
   color: var(--ghost);
   cursor: pointer;
 }
@@ -57,7 +55,7 @@
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: 0.8rem;
   color: var(--ghost);
   padding: 6px 4px;
   text-align: center;
@@ -72,7 +70,7 @@
   border-radius: var(--r-sm);
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 0.75rem;
+  font-size: 0.8rem;
 }
 
 .timetable-grid__cell {
@@ -111,12 +109,12 @@
   color: var(--paper);
   border-radius: 6px;
   padding: 5px 6px;
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   width: 100%;
   transition: border-color 0.15s;
 }
 .timetable-grid__select:focus { border-color: var(--signal); outline: none; }
-.timetable-grid__select--lab  { font-size: 0.65rem; padding: 3px 5px; }
+.timetable-grid__select--lab  { font-size: 0.8rem; padding: 3px 5px; }
 
 /* ─── Lecture label ──────────────────────────────────────────── */
 .timetable-grid__lecture {
@@ -141,7 +139,7 @@
   align-items: center;
   gap: 4px;
   font-family: var(--font-mono);
-  font-size: 0.6rem;
+  font-size: 0.8rem;
   color: var(--caution);
   cursor: pointer;
   padding: 2px 0;
@@ -152,7 +150,7 @@
 /* Continuation label inside a cell */
 .timetable-grid__lab-continuation {
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: 0.8rem;
   color: var(--caution);
   opacity: 0.7;
   font-style: italic;
@@ -161,7 +159,7 @@
 
 /* Read-only lab label */
 .timetable-grid__lab-readonly {
-  font-size: 0.68rem;
+  font-size: 0.8rem;
   color: var(--ghost);
   font-family: var(--font-mono);
 }
@@ -178,7 +176,7 @@
   border: 1px solid color-mix(in srgb, var(--caution) 30%, transparent);
   border-radius: 4px;
   font-family: var(--font-mono);
-  font-size: 0.55rem;
+  font-size: 0.8rem;
   padding: 1px 4px;
   margin-left: 4px;
   vertical-align: middle;
@@ -187,7 +185,7 @@
 /* ─── Legend ─────────────────────────────────────────────────── */
 .timetable-legend {
   margin-top: 12px;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   color: var(--ghost);
   display: flex;
   gap: 16px;

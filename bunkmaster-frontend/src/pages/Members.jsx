@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { getMembers, getReport, catchupAttendance } from "../api/attendance";
 import { removeMember, updateMember } from "../api/sections";
 import { todayISO } from "../utils/dates";
+import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./Members.css";
 
@@ -118,7 +119,7 @@ export default function Members() {
       <div className="page-hd">
         <div>
           <div className="eyebrow">Section</div>
-          <h1>Members</h1>
+          <Title mark="tick" color="green">Members</Title>
           <p>
             {isClassAdmin
               ? "Click roll # to edit. Click name to mark past attendance for late joiners."

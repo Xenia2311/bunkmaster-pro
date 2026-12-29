@@ -36,7 +36,7 @@ const QUIPS = {
  */
 export function getQuip(pct, target) {
   let list;
-  if (pct >= 95) list = QUIPS.god;
+  if (pct >= 95 && pct >= target) list = QUIPS.god;
   else if (pct >= target + 10) list = QUIPS.safe;
   else if (pct >= target) list = QUIPS.edge;
   else if (pct >= 50) list = QUIPS.danger;
@@ -52,7 +52,7 @@ export function getQuip(pct, target) {
  * @returns {"god"|"safe"|"edge"|"danger"|"doomed"}
  */
 export function getZone(pct, target) {
-  if (pct >= 95) return "god";
+  if (pct >= 95 && pct >= target) return "god";
   if (pct >= target + 10) return "safe";
   if (pct >= target) return "edge";
   if (pct >= 50) return "danger";

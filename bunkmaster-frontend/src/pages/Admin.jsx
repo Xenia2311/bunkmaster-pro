@@ -7,6 +7,7 @@ import { getTimetable } from "../api/timetable";
 import { createCancellation } from "../api/cancellations";
 import { updateMember } from "../api/sections";
 import { todayISO, TIME_SLOTS } from "../utils/dates";
+import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./Admin.css";
 
@@ -61,7 +62,7 @@ export default function Admin() {
   return (
     <div className="app-shell">
       <div className="eyebrow">Admin</div>
-      <h1 className="page-title">Class controls</h1>
+      <Title mark="underline" color="blue" className="page-title">Class controls</Title>
       <p className="page-sub">Manage subjects, semester window, holidays, cancellations and member batches.</p>
 
       {error   && <div className="error-banner">{error}</div>}

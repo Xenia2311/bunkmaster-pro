@@ -1,120 +1,109 @@
-import { NavLink, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import "./NavBar.css";
 
-// icon is shown in mobile bottom nav
-const NAV_ITEMS = [
-  { to: "/",               label: "Dashboard",  icon: "⬡"  },
-  { to: "/today",          label: "Today",      icon: "☀"  },
-  { to: "/prep",           label: "Exam prep",  icon: "📖"  },
-  { to: "/notices",        label: "Notices",    icon: "📢"  },
-  { to: "/timetable",      label: "Timetable",  icon: "📅"  },
-  { to: "/members",        label: "Members",    icon: "👥"  },
-  { to: "/cancellations",  label: "Reschedules",icon: "↺"  },
+const MAIN = [
+  { to: "/",          label: "Dashboard", icon: "M4 13a8 8 0 0 1 16 0M12 13l4-4M4 17h16" },
+  { to: "/today",     label: "Today",     icon: "M5 12.5l4.5 4.5L19 7" },
+  { to: "/prep",      label: "Exam prep", icon: "M4 20l1-4L16 5l3 3L8 19l-4 1zM13.5 7.5l3 3" },
+  { to: "/timetable", label: "Timetable", icon: "M4 6h16v14H4zM4 10h16M9 10v10M15 10v10M8 3v4M16 3v4" },
 ];
-
+const MORE = [
+  { to: "/notices",       label: "Notices" },
+  { to: "/members",       label: "Members" },
+  { to: "/cancellations", label: "Reschedules" },
+];
 const CR_ITEMS = [
-  { to: "/extra-lectures", label: "Extra",      icon: "➕"  },
-  { to: "/admin",          label: "Admin",      icon: "⚙"  },
-  { to: "/bulk-import", label: "Import", icon: "⬆" },
+  { to: "/extra-lectures", label: "Extra lectures" },
+  { to: "/admin",          label: "Admin" },
+  { to: "/bulk-import",    label: "Import" },
+];
+const ACCOUNT = [
+  { to: "/sections",        label: "Sections" },
+  { to: "/change-password", label: "Password" },
 ];
 
 export default function NavBar() {
   const { user, activeMembership, memberships, switchSection, logout, isClassAdmin } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [open, setOpen] = useState(false);
+  const [away, setAway] = useState(false);
+  const menu = useRef(null);
+
+  // The bar steps aside while reading down the page, and comes back on the way up
+  useEffect(() => {
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (Math.abs(y - last) < 8) return;
+      setAway(y > last && y > 140); last = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => { setOpen(false); setAway(false); }, [pathname]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => { if (e.key === "Escape" || (e.type === "pointerdown" && !e.target.closest("[data-menu]"))) setOpen(false); };
+    document.addEventListener("pointerdown", close); document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
+  }, [open]);
 
   if (!user || user.mustChangePassword) return null;
 
-  const allItems = isClassAdmin ? [...NAV_ITEMS, ...CR_ITEMS] : NAV_ITEMS;
+  const more = [...MORE, ...(isClassAdmin ? CR_ITEMS : [])];
+  const inMore = [...more, ...ACCOUNT].some((i) => pathname.startsWith(i.to));
+  const link = (cls) => ({ isActive }) => `${cls}${isActive ? ` ${cls}--active` : ""}`;
 
   return (
     <>
-      {/* ── Top bar ── */}
-      <header className="navbar">
+      <header className={`navbar ${away && !open ? "navbar--away" : ""}`}>
         <div className="navbar__inner">
-          <div className="navbar__brand" onClick={() => navigate("/")}>
+          <button className="navbar__brand" onClick={() => navigate("/")}>
             <span className="navbar__brand-mark">BM</span>
-            <div>
-              <div className="navbar__brand-name">BunkMaster Pro</div>
-              <div className="navbar__brand-sub eyebrow">
-                {activeMembership?.section?.name || "No section"}
-              </div>
-            </div>
-          </div>
+            <span>
+              <span className="navbar__brand-name">BunkMaster Pro</span>
+              <span className="navbar__brand-sub">{activeMembership?.section?.name || "No section"}</span>
+            </span>
+          </button>
 
-          {/* Desktop links */}
-          <nav className="navbar__links navbar__links--desktop">
-            {allItems.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === "/"}
-                className={({ isActive }) =>
-                  `navbar__link${isActive ? " navbar__link--active" : ""}`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
+          {memberships.length > 1 && (
+            <select className="navbar__section-select" value={activeMembership?.sectionId || ""} onChange={(e) => switchSection(e.target.value)} aria-label="Switch section">
+              {memberships.map((m) => <option key={m.sectionId} value={m.sectionId}>{m.section.name}</option>)}
+            </select>
+          )}
+
+          <nav className="navbar__links" aria-label="Main">
+            {MAIN.map((i) => <NavLink key={i.to} to={i.to} end={i.to === "/"} className={link("navbar__link")}>{i.label}</NavLink>)}
           </nav>
-
-          <div className="navbar__actions">
-            {memberships.length > 1 && (
-              <select
-                className="navbar__section-select"
-                value={activeMembership?.sectionId || ""}
-                onChange={(e) => switchSection(e.target.value)}
-                aria-label="Switch section"
-              >
-                {memberships.map((m) => (
-                  <option key={m.sectionId} value={m.sectionId}>
-                    {m.section.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button className="btn btn--ghost navbar__sections-btn"
-              onClick={() => navigate("/sections")}>
-              Sections
-            </button>
-            <button className="btn btn--ghost" onClick={logout}>
-              Log out
-            </button>
-            <button className="btn btn--ghost navbar__sections-btn"
-            onClick={() => navigate("/change-password")}>
-            Password
-           </button>
-          </div>
+          <button data-menu className={`navbar__more ${inMore ? "navbar__more--active" : ""}`} aria-expanded={open} aria-controls="more-menu" onClick={() => setOpen((v) => !v)}>
+            More <span aria-hidden="true" className="navbar__plus" />
+          </button>
         </div>
       </header>
 
-      {/* ── Mobile bottom nav ── */}
-      <nav className="bottom-nav">
-        {allItems.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === "/"}
-            className={({ isActive }) =>
-              `bottom-nav__item${isActive ? " bottom-nav__item--active" : ""}`
-            }
-          >
-            <span className="bottom-nav__icon">{item.icon}</span>
-            <span className="bottom-nav__label">{item.label}</span>
+      {open && (
+        <div className="more" id="more-menu" data-menu ref={menu}>
+          <nav aria-label="More pages">
+            {more.map((i) => <NavLink key={i.to} to={i.to} className={link("more__big")}>{i.label}</NavLink>)}
+          </nav>
+          <div className="more__small">
+            {ACCOUNT.map((i) => <NavLink key={i.to} to={i.to} className={link("more__link")}>{i.label}</NavLink>)}
+            <button className="more__link" onClick={() => { setOpen(false); logout(); }}>Log out</button>
+          </div>
+        </div>
+      )}
+
+      <nav className="bottom-nav" aria-label="Main">
+        {MAIN.map((i) => (
+          <NavLink key={i.to} to={i.to} end={i.to === "/"} className={link("bottom-nav__item")}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={i.icon} /></svg><span>{i.label}</span>
           </NavLink>
         ))}
-        <NavLink
-          to="/change-password"
-          className={({ isActive }) =>
-            `bottom-nav__item${isActive ? " bottom-nav__item--active" : ""}`
-          }
-        >
-          <span className="bottom-nav__icon">🔑</span>
-          <span className="bottom-nav__label">Password</span>
-        </NavLink>
-        <button className="bottom-nav__item" onClick={logout}>
-          <span className="bottom-nav__icon">⏻</span>
-          <span className="bottom-nav__label">Logout</span>
+        <button data-menu className={`bottom-nav__item ${inMore ? "bottom-nav__item--active" : ""}`} aria-expanded={open} aria-controls="more-menu" onClick={() => setOpen((v) => !v)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h9" /></svg><span>More</span>
         </button>
       </nav>
     </>

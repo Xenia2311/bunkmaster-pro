@@ -5,6 +5,7 @@ import { getTimetable } from "../api/timetable";
 import { listCancellations } from "../api/cancellations";
 import { listHolidays } from "../api/holidays";
 import { todayISO, formatFriendlyDate, shiftDate, timetableDayOfWeek, TIME_SLOTS } from "../utils/dates";
+import { Pen, Title } from "../components/motion";
 import "../styles/page.css";
 import "./Today.css";
 
@@ -249,13 +250,13 @@ export default function Today() {
       <div className="today-header">
         <div>
           <div className="eyebrow">Daily check-in</div>
-          <h1 className="today-header__date">{formatFriendlyDate(date)}</h1>
+          <Title key={date} className="today-header__date">{formatFriendlyDate(date)}</Title>
           {isHoliday && crMode && (
             <div className="today-holiday-banner">🏖️ {holidayName} — Holiday</div>
           )}
         </div>
         <div className="today-header__controls">
-          <button className="btn btn--ghost btn--sm" onClick={() => handleShift(-1)}>← Prev</button>
+          <button className="btn btn--ghost btn--sm" onClick={() => handleShift(-1)}>Previous</button>
           {!isToday && (
             <button className="btn btn--ghost btn--sm"
               onClick={() => { setDate(today); setBulkState({}); }}>
@@ -267,7 +268,7 @@ export default function Today() {
             onClick={() => handleShift(1)}
             disabled={isToday}
             style={{ opacity: isToday ? 0.35 : 1, cursor: isToday ? "not-allowed" : "pointer" }}
-          >Next →</button>
+          >Next</button>
           {isClassAdmin && (
             <button
               className={`btn btn--sm ${crMode ? "btn--caution" : "btn--primary"}`}
@@ -296,9 +297,11 @@ export default function Today() {
               const meta = STATUS_META[r.status] || STATUS_META.not_yet_occurred;
               const isReadOnly = !isClassAdmin && (r.status === "cancelled" || r.markedByCR);
               return (
-                <div key={r.id} className="surface--raised today-row">
+                <div key={r.id} className={`today-row lift today-row--${r.status}`}>
                   <div className="today-row__left">
-                    <div className="today-row__subject">{r.subject.name}</div>
+                    <div className="today-row__subject">{r.subject.name}
+                      {r.status === "attended" && <Pen mark="tick" color="green" width={7} />}
+                      {r.status === "missed" && <Pen mark="cross" color="red" width={7} />}</div>
                     <div className="eyebrow today-row__slot">
                       {r.slotIndex !== null ? TIME_SLOTS[r.slotIndex] : "—"}
                       {r.markedByCR && <span className="today__cr-badge">CR</span>}
@@ -313,12 +316,12 @@ export default function Today() {
                           className={`btn btn--sm ${r.status === "attended" ? "btn--go" : "btn--ghost"}`}
                           onClick={() => handleMark(r.id, "attended")}
                           disabled={updatingId === r.id}
-                        >✓ Attended</button>
+                        >Attended</button>
                         <button
                           className={`btn btn--sm ${r.status === "missed" ? "btn--primary" : "btn--ghost"}`}
                           onClick={() => handleMark(r.id, "missed")}
                           disabled={updatingId === r.id}
-                        >✗ Missed</button>
+                        >Missed</button>
                       </div>
                     )}
                   </div>

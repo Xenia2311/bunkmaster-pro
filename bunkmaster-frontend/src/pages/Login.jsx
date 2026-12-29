@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { ApiError } from "../api/client";
-import "./Auth.css";
+import Welcome from "../components/Welcome";
 
 export default function Login() {
   const { login } = useAuth();
@@ -24,16 +24,8 @@ export default function Login() {
   }
 
   return (
-    <div className="auth-page">
+    <Welcome story>
       <div className="surface auth-card">
-        <div className="auth-card__brand">
-          <div className="auth-card__brand-mark">BM</div>
-          <div className="auth-card__brand-text">
-            <div className="auth-card__brand-name">BunkMaster Pro</div>
-            <div className="auth-card__brand-tagline eyebrow">Calculated risks for the academic ninja</div>
-          </div>
-        </div>
-
         <h2>Welcome back</h2>
         <p className="auth-card__sub">Log in to check your attendance status.</p>
 
@@ -51,7 +43,7 @@ export default function Login() {
               onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
           </div>
           <button type="submit" className="btn btn--primary btn--block" disabled={loading}>
-            {loading ? "Logging in…" : "Log in →"}
+            {loading ? "Logging in…" : "Log in"}
           </button>
         </form>
 
@@ -59,6 +51,6 @@ export default function Login() {
           New here? <Link to="/register">Create an account</Link>
         </div>
       </div>
-    </div>
+    </Welcome>
   );
 }

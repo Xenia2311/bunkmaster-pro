@@ -6,9 +6,8 @@
   border: 1px solid color-mix(in srgb, var(--signal) 30%, transparent);
   border-radius: 4px;
   font-family: var(--font-mono);
-  font-size: 0.55rem;
+  font-size: 0.8rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
   padding: 1px 5px;
   margin-left: 6px;
   vertical-align: middle;
@@ -76,9 +75,8 @@
 
 .today__badge {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   letter-spacing: 0.1em;
-  text-transform: uppercase;
   padding: 5px 12px;
   border-radius: 999px;
 }
@@ -185,7 +183,7 @@
 
 .cr-member__roll {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   font-weight: 700;
   color: var(--ghost);
   min-width: 32px;
@@ -268,9 +266,25 @@
   border: 1px solid color-mix(in srgb, var(--caution) 30%, transparent);
   border-radius: 4px;
   font-family: var(--font-mono);
-  font-size: 0.65rem;
+  font-size: 0.8rem;
   font-weight: 700;
   padding: 2px 8px;
   margin-left: 8px;
   vertical-align: middle;
 }
+
+/* ─── Big rows, marked by pen ────────────────────────────────── */
+.today-list { gap: 0; border-top: 1px solid var(--line-2); }
+.today-row { padding: 24px 0; border-radius: 0; border-bottom: 1px solid var(--line-2); flex-wrap: nowrap; }
+.today-row__subject { position: relative; width: fit-content; font-weight: 600; font-size: clamp(1.45rem, 3.4vw, 2.6rem); letter-spacing: -0.05em; line-height: 1.05; }
+.today-row__subject .pen { position: absolute; left: calc(100% + 12px); top: -4px; width: clamp(28px, 4vw, 46px); }
+.today-row__slot { font-size: 1rem; }
+.today-row--cancelled .today-row__subject { color: var(--ghost); text-decoration: line-through; text-decoration-thickness: 2px; }
+.today-row__btns .btn--primary, .cr-member__btns .btn--primary { background: var(--signal); color: #fff; }
+@media (max-width: 640px) {
+  .today-row { flex-direction: column; align-items: stretch; padding: 20px 0; gap: 14px; }
+  .today-row__btns { flex-direction: row; } .today-row__btns .btn { min-height: 44px; }
+}
+.cr-slot__members { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); }
+.cr-member__btns .btn { min-width: 40px; padding: 8px 10px; }
+.cr-member__name { font-size: 0.95rem; }
