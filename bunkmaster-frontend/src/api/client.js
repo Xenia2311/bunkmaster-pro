@@ -82,6 +82,27 @@ export async function apiRequest(path, { method = "GET", body, auth = true } = {
   return data;
 }
 
+/** Upload a form with progress, which fetch can't report. onProgress gets 0-100. */
+export function uploadForm(path, form, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_URL}${path}`);
+    xhr.setRequestHeader("Authorization", `Bearer ${getToken()}`);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((e.loaded / e.total) * 100));
+    xhr.timeout = 5 * 60 * 1000;
+    xhr.ontimeout = () => reject(new ApiError("This took over 5 minutes. Try a smaller file or a faster connection.", 0));
+    xhr.onerror = () => reject(new ApiError("The connection dropped during the upload. Check your internet and try again.", 0));
+    xhr.onload = () => {
+      let data = null;
+      try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
+      if (xhr.status === 401) window.dispatchEvent(new Event("bunkmaster:signed-out"));
+      return reject(new ApiError(data?.error || `The server refused the file (error ${xhr.status}). Try again in a minute.`, xhr.status));
+    };
+    xhr.send(form);
+  });
+}
+
 /** Download a protected file and hand it to the browser */
 export async function downloadFile(path, fileName) {
   const response = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });

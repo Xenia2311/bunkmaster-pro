@@ -22,6 +22,15 @@ export default function Prep() {
   }, [activeSectionId]);
   useEffect(() => { load(); }, [load]);
 
+  // Keep checking while uploaded files are being read
+  const reading = docs.filter((d) => d.status === "processing").length;
+  useEffect(() => {
+    if (!reading) return undefined;
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [reading, load]);
+  const failed = docs.filter((d) => d.status === "failed");
+
   const count = (id, kinds) => docs.filter((d) => d.subjectId === id && kinds.includes(d.kind) && d.status === "ready").length;
   const say = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -38,6 +47,8 @@ export default function Prep() {
       {uploading && (
         <UploadForm sectionId={activeSectionId} subjects={subjects} limits={limits} onClose={() => setUploading(false)} onUploaded={load} />
       )}
+      {reading > 0 && <div className="reading" role="status">Uploaded. Now reading {reading} {reading === 1 ? "file" : "files"}. Scans take longer; you can leave this page.</div>}
+      {failed.map((d) => <div key={d.id} className="error-banner">{d.title}: {d.statusNote} <Link to={`/prep/${d.subjectId}?tab=files`}>See files</Link></div>)}
       {!subjects ? <p>Loading…</p> : subjects.length === 0 ? (
         <div className="empty">
           <h2>Add subjects first</h2>
@@ -47,13 +58,14 @@ export default function Prep() {
       ) : (
         <ul className="prep-subjects">
           {subjects.map((s) => {
+            const busy = docs.filter((d) => d.subjectId === s.id && d.status === "processing").length;
             const papers = count(s.id, ["pyq"]), sources = count(s.id, ["notes", "book"]);
             return (
               <li key={s.id}>
                 <Link to={`/prep/${s.id}`}>
                   <strong>{s.name}</strong>
                   <span>{say(papers, "past paper", "past papers")}, {say(sources, "set of notes or book", "notes and books")}</span>
-                  <em>{papers >= 3 ? "Ready to analyse" : papers === 0 ? "Start with 3 past papers" : `${say(3 - papers, "more paper", "more papers")} for likely topics`}</em>
+                  <em>{busy ? `Reading ${say(busy, "file", "files")}…` : papers >= 3 ? "Ready to analyse" : papers === 0 ? "Start with 3 past papers" : `${say(3 - papers, "more paper", "more papers")} for likely topics`}</em>
                 </Link>
               </li>
             );

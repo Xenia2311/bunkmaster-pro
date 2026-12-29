@@ -1,13 +1,13 @@
-import { api, downloadFile } from "./client";
+import { api, downloadFile, uploadForm } from "./client";
 const at = (sectionId) => `/sections/${sectionId}/prep`;
 
 export const listDocuments = (s) => api.get(`${at(s)}/documents`);
-export function uploadDocument(s, fields) {
+export function uploadDocument(s, fields, onProgress) {
   const form = new FormData();
   // The file goes last so the server has the details before it arrives
   Object.entries(fields).filter(([k, v]) => k !== "file" && v !== "" && v != null).forEach(([k, v]) => form.append(k, v));
   form.append("file", fields.file);
-  return api.post(`${at(s)}/documents`, form);
+  return uploadForm(`${at(s)}/documents`, form, onProgress);
 }
 export const updateDocument = (s, id, body) => api.patch(`${at(s)}/documents/${id}`, body);
 export const deleteDocument = (s, id) => api.delete(`${at(s)}/documents/${id}`);
