@@ -7,7 +7,10 @@ const {
   syncAttendanceForSection,
   syncAttendanceToToday,
   dateOnly,
+  today,
 } = require("../utils/attendanceSync");
+
+const { bunkMath } = require("../utils/bunkMath");
 
 const router = express.Router({ mergeParams: true });
 
@@ -25,6 +28,9 @@ router.post(
       const { from, to } = req.body;
       const sectionId = req.params.sectionId;
       let result;
+      if (from && to && Math.abs(new Date(to) - new Date(from)) / 86400000 > 366) {
+        return res.status(400).json({ error: "Pick a range of at most one year." });
+      }
 
       if (from || to) {
         if (!isClassAdmin(req.membership.role)) {
@@ -32,7 +38,7 @@ router.post(
         }
         const section = await prisma.section.findUnique({ where: { id: sectionId }, select: { semesterStartDate: true } });
         const fromDate = from ? new Date(from) : section?.semesterStartDate;
-        const toDate   = to   ? new Date(to)   : new Date();
+        const toDate   = to   ? new Date(to)   : today();
         if (!fromDate) return res.status(400).json({ error: "No from date and section has no semesterStartDate" });
         result = await syncAttendanceForSection(sectionId, fromDate, toDate);
       } else {
@@ -54,10 +60,11 @@ router.get(
   [query("target").optional().isFloat({ min: 0, max: 100 })],
   async (req, res, next) => {
     try {
+      if (!validationResult(req).isEmpty()) return res.status(400).json({ error: "Target must be between 0 and 100." });
       const sectionId = req.params.sectionId;
-      const target    = req.query.target ? Number(req.query.target) : 75;
+      const target    = req.query.target !== undefined ? Number(req.query.target) : 75;
 
-      const syncResult = await syncAttendanceToToday(sectionId, null);
+      const syncResult = await syncAttendanceToToday(sectionId, null, { userIds: [req.user.id] });
 
       const subjects = await prisma.subject.findMany({
         where: { sectionId },
@@ -75,19 +82,7 @@ router.get(
         const attended  = recs.filter((r) => r.status === "attended").length;
         const percentage = conducted > 0 ? (attended / conducted) * 100 : 0;
 
-        let prediction;
-        if (conducted === 0) {
-          prediction = "No lectures conducted yet.";
-        } else if (percentage >= target) {
-          let canBunk = 0, a = attended, t = conducted;
-          while (t < 100000 && (a / (t + 1)) * 100 >= target) { t++; canBunk++; }
-          prediction = `Can bunk ${canBunk} more class${canBunk === 1 ? "" : "es"} & stay safe.`;
-        } else {
-          let need = 0, a = attended, t = conducted;
-          while (t < 100000 && ((a + 1) / (t + 1)) * 100 < target) { a++; t++; need++; }
-          need++;
-          prediction = `Attend next ${need} class${need === 1 ? "" : "es"} to hit target.`;
-        }
+        const { prediction, canSkip, mustAttend } = bunkMath(attended, conducted, target);
 
         let maxPossible = null;
         if (subject.semesterTotal) {
@@ -100,7 +95,7 @@ router.get(
           percentage: Math.round(percentage * 10) / 10,
           semesterTotal: subject.semesterTotal,
           maxPossiblePercentage: maxPossible !== null ? Math.round(maxPossible * 10) / 10 : null,
-          prediction,
+          prediction, canSkip, mustAttend,
         };
       });
 
@@ -117,6 +112,7 @@ router.get(
   [query("target").optional().isFloat({ min: 0, max: 100 })],
   async (req, res, next) => {
     try {
+      if (!validationResult(req).isEmpty()) return res.status(400).json({ error: "Target must be between 0 and 100." });
       const sectionId = req.params.sectionId;
       const target    = req.query.target ? Number(req.query.target) : 75;
 
@@ -265,6 +261,16 @@ router.patch(
         return res.status(400).json({ error: "Some userIds are not members of this section" });
       }
 
+      const [subjects, slots] = await Promise.all([
+        prisma.subject.findMany({ where: { sectionId }, select: { id: true } }),
+        prisma.timetableSlot.findMany({ where: { sectionId }, select: { id: true } }),
+      ]);
+      const subjectIds = new Set(subjects.map((s) => s.id));
+      const slotIds = new Set(slots.map((s) => s.id));
+      if (entries.some((e) => !subjectIds.has(e.subjectId) || !slotIds.has(e.timetableSlotId))) {
+        return res.status(400).json({ error: "Some subjects or slots are not from this class" });
+      }
+
       await syncAttendanceForSection(sectionId, targetDate, targetDate);
 
       // Use createMany + updateMany for efficiency instead of per-record loop
@@ -283,7 +289,7 @@ router.patch(
       );
 
       const toCreate = [];
-      let updated = 0;
+      const toUpdate = { attended: [], missed: [] };
 
       for (const entry of entries) {
         const key = `${entry.userId}|${entry.subjectId}|${entry.timetableSlotId}`;
@@ -291,11 +297,7 @@ router.patch(
 
         if (rec) {
           if (rec.status !== "cancelled") {
-            await prisma.attendanceRecord.update({
-              where: { id: rec.id },
-              data:  { status: entry.status, markedByCR: true },
-            });
-            updated++;
+            toUpdate[entry.status].push(rec.id);
           }
         } else {
           toCreate.push({
@@ -307,6 +309,13 @@ router.patch(
             markedByCR:      true,
           });
         }
+      }
+
+      let updated = 0;
+      for (const [status, ids] of Object.entries(toUpdate)) {
+        if (!ids.length) continue;
+        const r = await prisma.attendanceRecord.updateMany({ where: { id: { in: ids } }, data: { status, markedByCR: true } });
+        updated += r.count;
       }
 
       let created = 0;
@@ -339,6 +348,7 @@ router.patch(
         date:       targetDate,
         status:     { not: "cancelled" },
         markedByCR: false,  // students cannot override CR marks
+        subject:    { sectionId: req.params.sectionId },
       };
       if (subjectIds?.length) where.subjectId = { in: subjectIds };
 
@@ -367,6 +377,8 @@ router.patch(
       const { sectionId, userId } = req.params;
       const fromDate = dateOnly(from);
       const toDate   = dateOnly(to);
+      if (toDate > today()) return res.status(400).json({ error: "The end date can't be in the future." });
+      if ((toDate - fromDate) / 86400000 > 366) return res.status(400).json({ error: "Pick a range of at most one year." });
 
       // Verify member belongs to section
       const membership = await prisma.sectionMembership.findUnique({
@@ -375,12 +387,13 @@ router.patch(
       if (!membership) return res.status(404).json({ error: "User is not a member of this section" });
 
       // Sync the date range first so records exist
-      await syncAttendanceForSection(sectionId, fromDate, toDate);
+      await syncAttendanceForSection(sectionId, fromDate, toDate, { userIds: [userId] });
 
       // Mark all not_yet_occurred records (don't overwrite already-marked ones)
       const result = await prisma.attendanceRecord.updateMany({
         where: {
           userId,
+          subject: { sectionId },
           date:   { gte: fromDate, lte: toDate },
           status: "not_yet_occurred",
         },
@@ -403,10 +416,11 @@ router.patch(
       const errors = validationResult(req);
       if (!errors.isEmpty()) return res.status(400).json({ error: "Validation failed", details: errors.array() });
 
-      const record = await prisma.attendanceRecord.findUnique({ where: { id: req.params.recordId } });
-      if (!record || record.userId !== req.user.id) return res.status(404).json({ error: "Record not found" });
+      const record = await prisma.attendanceRecord.findUnique({ where: { id: req.params.recordId }, include: { subject: { select: { sectionId: true } } } });
+      if (!record || record.userId !== req.user.id || record.subject.sectionId !== req.params.sectionId) return res.status(404).json({ error: "Record not found" });
       if (record.status === "cancelled") return res.status(400).json({ error: "Cannot mark a cancelled lecture" });
-      if (record.markedByCR) return res.status(403).json({ error: "This record was marked by your CR and cannot be changed" });
+      if (record.date > today()) return res.status(400).json({ error: "This class hasn't happened yet." });
+      if (record.markedByCR && !isClassAdmin(req.membership.role)) return res.status(403).json({ error: "This record was marked by your CR and cannot be changed" });
 
       const updated = await prisma.attendanceRecord.update({
         where: { id: record.id },
@@ -417,7 +431,28 @@ router.patch(
   }
 );
 
-// ─── GET /stats (named, before /:date wildcard) already above ─
+// ─── GET /class/:date — CR sees what is already marked ────────
+router.get(
+  "/class/:date",
+  requireAuth,
+  requireSectionRole(["cr", "sr"]),
+  [param("date").isISO8601()],
+  async (req, res, next) => {
+    try {
+      if (!validationResult(req).isEmpty()) return res.status(400).json({ error: "date must be YYYY-MM-DD" });
+      const records = await prisma.attendanceRecord.findMany({
+        where: {
+          date: dateOnly(req.params.date),
+          subject: { sectionId: req.params.sectionId },
+          timetableSlotId: { not: null },
+          status: { in: ["attended", "missed"] },
+        },
+        select: { userId: true, subjectId: true, timetableSlotId: true, status: true, markedByCR: true },
+      });
+      res.json({ records });
+    } catch (err) { next(err); }
+  }
+);
 
 // ─── GET /:date — student's day schedule ─────────────────────
 router.get(
@@ -433,16 +468,17 @@ router.get(
       const sectionId  = req.params.sectionId;
       const targetDate = dateOnly(req.params.date);
 
-      await syncAttendanceForSection(sectionId, targetDate, targetDate);
+      await syncAttendanceForSection(sectionId, targetDate, targetDate, { userIds: [req.user.id] });
 
       const records = await prisma.attendanceRecord.findMany({
-        where:   { userId: req.user.id, date: targetDate },
+        where:   { userId: req.user.id, date: targetDate, subject: { sectionId } },
         include: {
           subject:       { select: { id: true, name: true } },
           timetableSlot: { select: { id: true, dayOfWeek: true, slotIndex: true } },
         },
-        orderBy: { timetableSlotId: "asc" },
       });
+      const at = (r) => r.timetableSlot?.slotIndex ?? 99; // extra lectures last
+      records.sort((a, b) => at(a) - at(b));
 
       res.json({
         date: req.params.date,

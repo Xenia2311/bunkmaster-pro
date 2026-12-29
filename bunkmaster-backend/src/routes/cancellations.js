@@ -2,7 +2,7 @@ const express = require("express");
 const { body, param, query, validationResult } = require("express-validator");
 const prisma = require("../utils/prisma");
 const { requireAuth, requireSectionRole } = require("../middleware/auth");
-const { syncAttendanceForSection, dateOnly, toDateKey } = require("../utils/attendanceSync");
+const { syncAttendanceForSection, dateOnly, toDateKey, today: todayDate } = require("../utils/attendanceSync");
 
 const router = express.Router({ mergeParams: true });
 const DEFAULT_RESCHEDULE_WINDOW_DAYS = 14;
@@ -15,6 +15,7 @@ router.get(
   [query("from").optional().isISO8601(), query("to").optional().isISO8601()],
   async (req, res, next) => {
     try {
+      if (!validationResult(req).isEmpty()) return res.status(400).json({ error: "Dates must be YYYY-MM-DD." });
       const { from, to } = req.query;
       const where = { sectionId: req.params.sectionId };
       if (from || to) {
@@ -26,11 +27,25 @@ router.get(
         where,
         include: {
           subject:       { select: { id: true, name: true } },
-          timetableSlot: { select: { id: true, dayOfWeek: true, slotIndex: true } },
+          timetableSlot: {
+            select: { id: true, dayOfWeek: true, slotIndex: true, labSlots: { select: { subjectId: true, isLabPair: true } } },
+          },
         },
         orderBy: { date: "asc" },
       });
-      res.json({ cancellations });
+      // The second hour of a 2-hour lab is cancelled with the first; flag it so it isn't listed twice
+      const pairStarts = new Set(
+        cancellations
+          .filter((c) => c.timetableSlot.labSlots.some((l) => l.isLabPair && l.subjectId === c.subjectId))
+          .map((c) => `${toDateKey(c.date)}|${c.subjectId}|${c.timetableSlot.slotIndex + 1}`)
+      );
+      res.json({
+        cancellations: cancellations.map(({ timetableSlot: { labSlots, ...slot }, ...c }) => ({
+          ...c,
+          timetableSlot: slot,
+          isSecondHour: pairStarts.has(`${toDateKey(c.date)}|${c.subjectId}|${slot.slotIndex}`),
+        })),
+      });
     } catch (err) { next(err); }
   }
 );
@@ -70,6 +85,10 @@ router.post(
 
       const subject = await prisma.subject.findFirst({ where: { id: subjectId, sectionId } });
       if (!subject) return res.status(400).json({ error: "subjectId is invalid for this section" });
+
+      if (targetDate.getUTCDay() - 1 !== slot.dayOfWeek) {
+        return res.status(400).json({ error: "That slot isn't on the chosen day" });
+      }
 
       const existing = await prisma.cancellation.findFirst({
         where: { sectionId, date: targetDate, timetableSlotId, subjectId },
@@ -151,7 +170,7 @@ router.get(
         return res.status(400).json({ error: "Already rescheduled", rescheduledDate: cancellation.rescheduledDate });
       }
 
-      const today = dateOnly(new Date());
+      const today = todayDate();
       const searchStart = new Date(today); searchStart.setUTCDate(searchStart.getUTCDate() + 1);
       const searchEnd   = new Date(searchStart); searchEnd.setUTCDate(searchEnd.getUTCDate() + windowDays - 1);
 
@@ -251,6 +270,14 @@ router.post(
       });
       if (!targetSlot) return res.status(400).json({ error: "timetableSlotId is invalid" });
       if (targetSlot.isBreak) return res.status(400).json({ error: "Cannot reschedule into a break slot" });
+      if (targetSlot.subjectId || targetSlot.labSlots.some((l) => l.subjectId)) {
+        return res.status(409).json({ error: "That slot already has a class" });
+      }
+      if (rescheduledDate.getUTCDay() - 1 !== targetSlot.dayOfWeek) {
+        return res.status(400).json({ error: "That slot isn't on the chosen day" });
+      }
+      const holiday = await prisma.holidayCalendar.findFirst({ where: { sectionId, date: rescheduledDate } });
+      if (holiday) return res.status(400).json({ error: `${holiday.name} is on that day` });
 
       const conflict = await prisma.cancellation.findFirst({
         where: { sectionId, status: "rescheduled", rescheduledDate, rescheduledTimetableSlotId: timetableSlotId },
@@ -262,101 +289,81 @@ router.post(
         data:  { status: "rescheduled", rescheduledDate, rescheduledTimetableSlotId: timetableSlotId },
       });
 
-      const memberships = await prisma.sectionMembership.findMany({
-        where: { sectionId },
-        select: { userId: true },
+      // Creates the make-up class for the whole class, or only the lab's batch
+      await syncAttendanceForSection(sectionId, rescheduledDate, rescheduledDate);
+      const affected = await prisma.attendanceRecord.count({
+        where: { subjectId: cancellation.subjectId, date: rescheduledDate, timetableSlotId: targetSlot.id },
       });
 
-      if (memberships.length > 0) {
-        await prisma.attendanceRecord.createMany({
-          data: memberships.map((m) => ({
-            userId:          m.userId,
-            subjectId:       cancellation.subjectId,
-            date:            rescheduledDate,
-            timetableSlotId: targetSlot.id,
-            status:          "not_yet_occurred",
-          })),
-          skipDuplicates: true,
-        });
-      }
-
-      res.json({ cancellation: updated, affectedStudents: memberships.length });
+      res.json({ cancellation: updated, affectedStudents: affected });
     } catch (err) { next(err); }
   }
 );
 
 /**
- * DELETE /sections/:sectionId/cancellations/:cancellationId
- * CR/SR only: remove a cancellation (undo it).
- * Flips affected AttendanceRecords back from "cancelled" to "not_yet_occurred".
- * Only works for cancellations that haven't been rescheduled yet.
+ * POST /sections/:sectionId/cancellations/:cancellationId/unschedule
+ * CR/SR only: drop the make-up class; the original stays cancelled.
  */
+router.post("/:cancellationId/unschedule", requireAuth, requireSectionRole(["cr", "sr"]), async (req, res, next) => {
+  try {
+    const sectionId = req.params.sectionId;
+    const c = await prisma.cancellation.findFirst({ where: { id: req.params.cancellationId, sectionId } });
+    if (!c) return res.status(404).json({ error: "Cancellation not found" });
+    if (c.status !== "rescheduled") return res.status(400).json({ error: "This class has no make-up date" });
+
+    const makeup = { subjectId: c.subjectId, date: c.rescheduledDate, timetableSlotId: c.rescheduledTimetableSlotId };
+    const marked = await prisma.attendanceRecord.count({ where: { ...makeup, status: { in: ["attended", "missed"] } } });
+    if (marked) return res.status(409).json({ error: "Attendance is already marked for the make-up class, so it can't be removed." });
+
+    await prisma.$transaction([
+      prisma.attendanceRecord.deleteMany({ where: makeup }),
+      prisma.cancellation.update({
+        where: { id: c.id },
+        data: { status: "cancelled", rescheduledDate: null, rescheduledTimetableSlotId: null },
+      }),
+    ]);
+    res.json({ success: true });
+  } catch (err) { next(err); }
+});
+
 /**
  * DELETE /sections/:sectionId/cancellations/:cancellationId
- * CR/SR only: remove a cancellation (undo it).
+ * CR/SR only: undo a cancellation, including both hours of a 2-hour lab.
  */
-router.delete(
-  "/:cancellationId",
-  requireAuth,
-  requireSectionRole(["cr", "sr"]),
-  async (req, res, next) => {
-    try {
-      const sectionId = req.params.sectionId;
+router.delete("/:cancellationId", requireAuth, requireSectionRole(["cr", "sr"]), async (req, res, next) => {
+  try {
+    const sectionId = req.params.sectionId;
+    const c = await prisma.cancellation.findFirst({
+      where: { id: req.params.cancellationId, sectionId },
+      include: { timetableSlot: { include: { labSlots: true } } },
+    });
+    if (!c) return res.status(404).json({ error: "Cancellation not found" });
+    if (c.status === "rescheduled") {
+      return res.status(400).json({ error: "Remove the make-up class first, then undo the cancellation." });
+    }
 
-      const cancellation = await prisma.cancellation.findFirst({
+    const undo = [c];
+    if (c.timetableSlot.labSlots.some((l) => l.isLabPair && l.subjectId === c.subjectId)) {
+      const second = await prisma.cancellation.findFirst({
         where: {
-          id: req.params.cancellationId,
-          sectionId,
+          sectionId, date: c.date, subjectId: c.subjectId, status: "cancelled",
+          timetableSlot: { dayOfWeek: c.timetableSlot.dayOfWeek, slotIndex: c.timetableSlot.slotIndex + 1 },
         },
       });
-
-      if (!cancellation) {
-        return res.status(404).json({
-          error: "Cancellation not found",
-        });
-      }
-
-      if (cancellation.status === "rescheduled") {
-        return res.status(400).json({
-          error: "This cancellation has already been rescheduled. Delete the reschedule first.",
-        });
-      }
-
-      const targetDate = cancellation.date;
-
-      // Remove the cancellation
-      await prisma.cancellation.delete({
-  where: {
-    id: cancellation.id,
-  },
-});
-
-await prisma.attendanceRecord.updateMany({
-  where: {
-    date: targetDate,
-    timetableSlotId: cancellation.timetableSlotId,
-    subjectId: cancellation.subjectId,
-    status: "cancelled",
-    markedByCR: false,
-  },
-  data: {
-    status: "not_yet_occurred",
-  },
-});
-
-await syncAttendanceForSection(
-  sectionId,
-  targetDate,
-  targetDate
-);
-      res.json({
-        success: true,
-        message: "Cancellation removed and attendance re-synced.",
-      });
-    } catch (err) {
-      next(err);
+      if (second) undo.push(second);
     }
-  }
-);
+
+    await prisma.cancellation.deleteMany({ where: { id: { in: undo.map((x) => x.id) } } });
+    await prisma.attendanceRecord.updateMany({
+      where: {
+        date: c.date, subjectId: c.subjectId, timetableSlotId: { in: undo.map((x) => x.timetableSlotId) },
+        status: "cancelled", markedByCR: false,
+      },
+      data: { status: "not_yet_occurred" },
+    });
+    await syncAttendanceForSection(sectionId, c.date, c.date);
+    res.json({ success: true });
+  } catch (err) { next(err); }
+});
 
 module.exports = router;

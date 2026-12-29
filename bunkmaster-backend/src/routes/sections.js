@@ -4,20 +4,14 @@ const { body, validationResult } = require("express-validator");
 const prisma = require("../utils/prisma");
 const { requireAuth, requireSectionRole } = require("../middleware/auth");
 const { generateJoinCode } = require("../utils/joinCode");
+const { sectionDisplayName } = require("../utils/sectionName");
+const { joins } = require("../middleware/limits");
+const { today, dateOnly } = require("../utils/attendanceSync");
 
 const router = express.Router();
 
-const VALID_BRANCHES = ["CST", "CS", "IT", "AI", "DS", "ENC"];
+const VALID_BRANCHES = ["CST", "CS", "IT", "AI", "DS", "ENC", "ECE", "EEE", "ME", "CE", "OTHER"];
 const VALID_YEARS    = ["First", "Second", "Third", "Fourth"];
-
-const YEAR_LABELS = {
-  First: "1st Year", Second: "2nd Year", Third: "3rd Year", Fourth: "4th Year",
-};
-
-/** Build a human-readable display name from branch + year */
-function sectionDisplayName(branch, year) {
-  return `${branch} ${YEAR_LABELS[year] || year}`;
-}
 
 /** Safe section shape for API responses */
 function formatSection(s) {
@@ -25,7 +19,8 @@ function formatSection(s) {
     id:                s.id,
     branch:            s.branch,
     year:              s.year,
-    name:              sectionDisplayName(s.branch, s.year),
+    division:          s.division,
+    name:              sectionDisplayName(s),
     joinCode:          s.joinCode,
     institutionName:   s.institutionName,
     semesterStartDate: s.semesterStartDate,
@@ -35,7 +30,7 @@ function formatSection(s) {
 /**
  * POST /sections
  * Create a new section. Creator becomes CR.
- * body: { branch, year, institutionName? }
+ * body: { branch, year, division?, institutionName? }
  */
 router.post(
   "/",
@@ -43,7 +38,8 @@ router.post(
   [
     body("branch").isIn(VALID_BRANCHES).withMessage(`branch must be one of: ${VALID_BRANCHES.join(", ")}`),
     body("year").isIn(VALID_YEARS).withMessage(`year must be one of: ${VALID_YEARS.join(", ")}`),
-    body("institutionName").optional().trim(),
+    body("division").optional({ values: "falsy" }).trim().isLength({ max: 10 }),
+    body("institutionName").optional().trim().isLength({ max: 120 }),
   ],
   async (req, res, next) => {
     try {
@@ -52,15 +48,20 @@ router.post(
         return res.status(400).json({ error: "Validation failed", details: errors.array() });
       }
 
-      const { branch, year, institutionName } = req.body;
+      const { branch, year } = req.body;
+      const institutionName = req.body.institutionName || null;
+      const division = req.body.division ? req.body.division.toUpperCase() : null;
 
-      // Enforce uniqueness: one section per branch+year
-      const duplicate = await prisma.section.findUnique({
-        where: { branch_year: { branch, year } },
+      // One class per college + branch + year + division
+      const duplicate = await prisma.section.findFirst({
+        where: {
+          branch, year, division,
+          institutionName: institutionName ? { equals: institutionName, mode: "insensitive" } : null,
+        },
       });
       if (duplicate) {
         return res.status(409).json({
-          error: `A class for ${sectionDisplayName(branch, year)} already exists. Join it using its join code instead.`,
+          error: `A class for ${sectionDisplayName({ branch, year, division })} already exists at this college. Join it with its code, or add a division such as B.`,
         });
       }
 
@@ -77,7 +78,7 @@ router.post(
 
       const section = await prisma.$transaction(async (tx) => {
         const newSection = await tx.section.create({
-          data: { branch, year, institutionName: institutionName || null, joinCode },
+          data: { branch, year, division, institutionName, joinCode },
         });
 
         await tx.sectionMembership.create({
@@ -111,6 +112,7 @@ router.post(
 router.post(
   "/join",
   requireAuth,
+  joins,
   [
     body("joinCode").trim().notEmpty().withMessage("Join code is required"),
     body("batchNumber").optional().isInt({ min: 1, max: 4 }),
@@ -222,7 +224,7 @@ router.patch(
       const updated = await prisma.section.update({
         where: { id: req.params.sectionId },
         data: {
-          ...(semesterStartDate !== undefined ? { semesterStartDate: new Date(semesterStartDate) } : {}),
+          ...(semesterStartDate !== undefined ? { semesterStartDate: dateOnly(semesterStartDate) } : {}),
           ...(institutionName   !== undefined ? { institutionName }                                : {}),
         },
       });
@@ -233,6 +235,60 @@ router.patch(
     }
   }
 );
+
+/** True when nobody else in the class has the CR role */
+async function isLastRep(sectionId, userId) {
+  const others = await prisma.sectionMembership.count({ where: { sectionId, role: "cr", userId: { not: userId } } });
+  return others === 0;
+}
+
+/**
+ * PATCH /sections/:sectionId/me
+ * Any member: change your own lab batch. Role and roll number stay with the CR.
+ */
+router.patch(
+  "/:sectionId/me",
+  requireAuth,
+  requireSectionRole(null),
+  [body("batchNumber").isInt({ min: 1, max: 4 }).withMessage("batch must be 1 to 4").toInt()],
+  async (req, res, next) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) return res.status(400).json({ error: "Batch must be 1 to 4." });
+      const updated = await prisma.sectionMembership.update({
+        where: { id: req.membership.id },
+        data: { batchNumber: req.body.batchNumber },
+      });
+      res.json({ batchNumber: updated.batchNumber });
+    } catch (err) { next(err); }
+  }
+);
+
+/**
+ * DELETE /sections/:sectionId/members/:userId
+ * Leave a class yourself, or (CR/SR) remove someone. Marked attendance is kept.
+ */
+router.delete("/:sectionId/members/:userId", requireAuth, requireSectionRole(null), async (req, res, next) => {
+  try {
+    const { sectionId, userId } = req.params;
+    const self = userId === req.user.id;
+    if (!self && !["cr", "sr"].includes(req.membership.role)) {
+      return res.status(403).json({ error: "Only a CR or SR can remove someone." });
+    }
+    const target = await prisma.sectionMembership.findUnique({ where: { userId_sectionId: { userId, sectionId } } });
+    if (!target) return res.status(404).json({ error: "Member not found in this class" });
+    if (target.role === "cr" && (await isLastRep(sectionId, userId))) {
+      return res.status(400).json({ error: "This is the only class rep. Make someone else CR first." });
+    }
+    await prisma.$transaction([
+      prisma.attendanceRecord.deleteMany({
+        where: { userId, subject: { sectionId }, status: "not_yet_occurred", date: { gte: today() } },
+      }),
+      prisma.sectionMembership.delete({ where: { id: target.id } }),
+    ]);
+    res.json({ success: true });
+  } catch (err) { next(err); }
+});
 
 /**
  * PATCH /sections/:sectionId/members/:userId
@@ -261,6 +317,10 @@ router.patch(
         where: { userId_sectionId: { userId, sectionId } },
       });
       if (!membership) return res.status(404).json({ error: "Member not found in this class" });
+
+      if (role !== undefined && role !== "cr" && membership.role === "cr" && (await isLastRep(sectionId, userId))) {
+        return res.status(400).json({ error: "This is the only class rep. Make someone else CR first." });
+      }
 
       const updated = await prisma.sectionMembership.update({
         where: { userId_sectionId: { userId, sectionId } },

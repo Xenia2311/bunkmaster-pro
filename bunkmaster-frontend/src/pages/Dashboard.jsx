@@ -48,11 +48,11 @@ export default function Dashboard() {
   // Derived overall stats
   const overall = useMemo(() => {
     if (!stats.length) return { pct: 0, attended: 0, conducted: 0, safe: 0, atRisk: 0 };
-    const pct = stats.reduce((a, s) => a + s.percentage, 0) / stats.length;
     const attended  = stats.reduce((a, s) => a + s.attended, 0);
     const conducted = stats.reduce((a, s) => a + s.conducted, 0);
-    const safe  = stats.filter((s) => s.percentage >= target).length;
-    const atRisk= stats.filter((s) => s.percentage < target && s.conducted > 0).length;
+    const pct = conducted > 0 ? (attended / conducted) * 100 : 0;
+    const safe  = stats.filter((s) => s.conducted > 0 && s.attended * 100 >= target * s.conducted).length;
+    const atRisk= stats.filter((s) => s.conducted > 0 && s.attended * 100 < target * s.conducted).length;
     return { pct, attended, conducted, safe, atRisk };
   }, [stats, target]);
 

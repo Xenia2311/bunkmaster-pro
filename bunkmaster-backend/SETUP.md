@@ -1,0 +1,95 @@
+# BunkMaster
+
+Attendance and exam prep for a college class.
+
+- **Attendance:** how many classes you can skip, per subject. Class reps mark the whole class, handle cancellations, make-up classes, labs and holidays.
+- **Exam prep:** upload past papers, notes, books and the syllabus. See which topics keep coming back, where to read them, a day-by-day plan and printable practice papers.
+
+`bunkmaster-backend` is Express + PostgreSQL (Prisma). `bunkmaster-frontend` is React (Vite).
+
+## Run it on your computer
+
+Needs Node 22 and a PostgreSQL database. **Use a separate test database**, not the live one.
+
+```bash
+cd bunkmaster-backend
+cp .env.example .env        # then fill in DATABASE_URL and JWT_SECRET
+npm install
+npx prisma migrate deploy   # creates or updates the tables
+DEMO_SEED=yes npm run seed  # optional demo class (PowerShell: $env:DEMO_SEED="yes"; npm run seed)
+npm run dev
+```
+
+```bash
+cd bunkmaster-frontend
+cp .env.example .env
+npm install
+npm run dev                 # http://localhost:5173
+```
+
+Demo logins: `asha@demo.example` (class rep) and `chitra@demo.example` (student), password `demo-pass-123`. The demo papers are invented for testing.
+
+## Update the live app
+
+Keep the same GitHub repo, Render service, Vercel project and Supabase database. Nothing needs to be created again.
+
+1. **Change the leaked secrets.** Old commits contain the database password and `JWT_SECRET`. In Supabase, reset the database password. In Render, open the backend's Environment page and set:
+   - `DATABASE_URL`: the new **Session pooler** string from Supabase (Connect > Session pooler, ends in port 5432)
+   - `JWT_SECRET`: a new long random string (everyone logs in again once)
+   - `CORS_ORIGIN`: `https://bunkmaster-pro.vercel.app` (leave as it is)
+
+   Put the same `DATABASE_URL` and `JWT_SECRET` in your local `bunkmaster-backend/.env`. There, set `CORS_ORIGIN="http://localhost:5173"` so the app also works on your computer.
+2. **Back up** the database. Supabase's Free plan has no automatic backups, so run this in the SQL Editor. It copies every table into a separate schema:
+   ```sql
+   create schema backup_before_update;
+   do $$
+   declare t record;
+   begin
+     for t in select tablename from pg_tables where schemaname = 'public' loop
+       execute format('create table backup_before_update.%I as table public.%I', t.tablename, t.tablename);
+     end loop;
+   end $$;
+   select count(*) as tables_backed_up from pg_tables where schemaname = 'backup_before_update';
+   ```
+3. **Copy the files.** Copy the two folders over the ones in your repo and choose Replace. Keep your `.git` folder and `.env` files. Delete `src/middleware/auth (2).js` and `src/middleware/errorHandler (2).js` in the backend.
+4. **Update the tables**, before pushing. In `bunkmaster-backend`:
+   ```bash
+   npm install
+   npx prisma migrate status   # should list one pending migration: exam_prep_and_fixes
+   npx prisma migrate deploy
+   ```
+   If `status` shows anything else, stop and sort that out first. The current live app keeps working after this step.
+5. **Push on a branch first**, try it, then merge into `main`. Render and Vercel redeploy from `main` if auto-deploy is on.
+
+If Supabase says port 6543 (Transaction pooler), Prisma needs `?pgbouncer=true` at the end and migrations won't run through it. The Session pooler avoids both problems.
+
+**Memory:** reading a scanned paper peaked at about 330 MB in testing, on top of the server itself. Render's Free and Starter plans have 512 MB, so scans are a tight fit there. A file that crashes the server twice is marked as failed rather than retried.
+
+## How the exam analysis works
+
+1. **Read:** text comes straight from PDF, Word and PowerPoint. Scans and photos go through OCR on your own server.
+2. **Split:** each paper becomes questions with marks. Mistakes can be corrected under Files > Check questions.
+3. **Group:** questions with similar wording become one topic (TF-IDF, cosine similarity, average-link clustering).
+4. **Rank:** by how many papers a topic appears in, with each older paper worth 85% of the next, times its usual marks.
+5. **Check:** recent papers are hidden and predicted from older ones, and compared with picking topics at random. The result is shown to students.
+
+No AI is involved in those steps and no file leaves your server. With fewer than 3 papers it makes no claim about likelihood.
+
+**Optional AI answer outlines:** set `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL` in the backend. Past questions and matching note excerpts shared with the class are then sent to that provider. Private uploads, names and attendance never are.
+
+## Tests
+
+```bash
+cd bunkmaster-backend
+npm test                    # logic, no database needed
+RATE_LIMIT_DISABLED=1 npm start            # on a throwaway database, then in another terminal:
+TEST_API=http://localhost:4000 npm run test:api
+```
+
+## Known limits
+
+- Accounts imported before this version may still use a phone number as password. Ask those students to change it.
+- Class timings (08:30 to 17:15) and a Monday to Friday week are fixed in the code.
+- No "forgot password" email yet; a rep can't reset a password either.
+- Handwritten papers and heavy maths or diagrams are not read reliably.
+- Uploads are stored in the database: 25 MB per file and 200 MB per class by default.

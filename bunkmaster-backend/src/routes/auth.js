@@ -5,8 +5,13 @@ const { body, validationResult } = require("express-validator");
 const prisma = require("../utils/prisma");
 const { signToken } = require("../utils/jwt");
 const { requireAuth } = require("../middleware/auth");
+const { sectionDisplayName } = require("../utils/sectionName");
+
+const { loginPerAccount, loginPerAddress } = require("../middleware/limits");
 
 const router = express.Router();
+// Comparing against this when the email is unknown keeps response times equal
+const DUMMY_HASH = bcrypt.hashSync("no-such-account", 10);
 
 const SALT_ROUNDS = 10;
 
@@ -16,6 +21,7 @@ const SALT_ROUNDS = 10;
  */
 router.post(
   "/register",
+  loginPerAddress,
   [
     body("email").isEmail().withMessage("Valid email is required").normalizeEmail(),
     body("password").isLength({ min: 8 }).withMessage("Password must be at least 8 characters"),
@@ -59,6 +65,8 @@ router.post(
  */
 router.post(
   "/login",
+  loginPerAddress,
+  loginPerAccount,
   [
     body("email").isEmail().withMessage("Valid email is required").normalizeEmail(),
     body("password").notEmpty().withMessage("Password is required"),
@@ -73,12 +81,8 @@ router.post(
       const { email, password } = req.body;
 
       const user = await prisma.user.findUnique({ where: { email } });
-      if (!user) {
-        return res.status(401).json({ error: "Invalid email or password" });
-      }
-
-      const passwordMatches = await bcrypt.compare(password, user.passwordHash);
-      if (!passwordMatches) {
+      const passwordMatches = await bcrypt.compare(password, user?.passwordHash || DUMMY_HASH);
+      if (!user || !passwordMatches) {
         return res.status(401).json({ error: "Invalid email or password" });
       }
 
@@ -100,26 +104,22 @@ router.post(
  */
 router.get("/me", requireAuth, async (req, res, next) => {
   try {
-    const YEAR_LABELS = {
-      First: "1st Year", Second: "2nd Year", Third: "3rd Year", Fourth: "4th Year",
-    };
-
     const memberships = await prisma.sectionMembership.findMany({
       where: { userId: req.user.id },
       include: {
         section: {
-          select: { id: true, branch: true, year: true, joinCode: true, institutionName: true },
+          select: { id: true, branch: true, year: true, division: true, joinCode: true, institutionName: true },
         },
       },
     });
 
     res.json({
-      user: { id: req.user.id, email: req.user.email, name: req.user.name },
+      user: { id: req.user.id, email: req.user.email, name: req.user.name, mustChangePassword: req.user.mustChangePassword },
       memberships: memberships.map((m) => ({
         sectionId:   m.sectionId,
         section: {
           ...m.section,
-          name: `${m.section.branch} ${YEAR_LABELS[m.section.year] || m.section.year}`,
+          name: sectionDisplayName(m.section),
         },
         role:        m.role,
         batchNumber: m.batchNumber,

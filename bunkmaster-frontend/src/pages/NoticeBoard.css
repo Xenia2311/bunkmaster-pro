@@ -89,9 +89,9 @@
   padding: 4px 10px;
   border-radius: 999px;
 }
-.notice-tag--signal  { background: rgba(255,79,43,0.12);  color: var(--signal); border: 1px solid rgba(255,79,43,0.3); }
-.notice-tag--caution { background: rgba(255,187,51,0.12); color: var(--caution);border: 1px solid rgba(255,187,51,0.3); }
-.notice-tag--go      { background: rgba(41,224,140,0.12); color: var(--go);     border: 1px solid rgba(41,224,140,0.3); }
+.notice-tag--signal  { background: color-mix(in srgb, var(--signal) 12%, transparent);  color: var(--signal); border: 1px solid color-mix(in srgb, var(--signal) 30%, transparent); }
+.notice-tag--caution { background: color-mix(in srgb, var(--caution) 12%, transparent); color: var(--caution);border: 1px solid color-mix(in srgb, var(--caution) 30%, transparent); }
+.notice-tag--go      { background: color-mix(in srgb, var(--go) 12%, transparent); color: var(--go);     border: 1px solid color-mix(in srgb, var(--go) 30%, transparent); }
 .notice-tag--ghost   { background: var(--ink-2); color: var(--ghost-2); border: 1px solid var(--line-2); }
 
 .nb-empty { text-align: center; padding: 48px 24px; }

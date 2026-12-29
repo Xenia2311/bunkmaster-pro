@@ -3,7 +3,7 @@ const { body, validationResult } = require("express-validator");
 
 const prisma = require("../utils/prisma");
 const { requireAuth, requireSectionRole } = require("../middleware/auth");
-const { dateOnly } = require("../utils/attendanceSync");
+const { dateOnly, syncAttendanceForSection } = require("../utils/attendanceSync");
 
 const router = express.Router({ mergeParams: true });
 
@@ -14,6 +14,7 @@ const router = express.Router({ mergeParams: true });
 router.get("/", requireAuth, requireSectionRole(null), async (req, res, next) => {
   try {
     const { from, to } = req.query;
+    if ([from, to].some((d) => d && !/^\d{4}-\d{2}-\d{2}/.test(d))) return res.status(400).json({ error: "Dates must be YYYY-MM-DD." });
 
     const where = { sectionId: req.params.sectionId };
     if (from || to) {
@@ -58,17 +59,19 @@ router.post(
 
       const holiday = await prisma.holidayCalendar.upsert({
         where: {
-          sectionId_date: { sectionId: req.params.sectionId, date: new Date(date) },
+          sectionId_date: { sectionId: req.params.sectionId, date: dateOnly(date) },
         },
         update: { name, type: type || "custom" },
         create: {
           sectionId: req.params.sectionId,
-          date: new Date(date),
+          date: dateOnly(date),
           name,
           type: type || "custom",
         },
       });
 
+      // Unmarked classes on that day disappear
+      await syncAttendanceForSection(req.params.sectionId, holiday.date, holiday.date);
       res.status(201).json({ holiday });
     } catch (err) {
       next(err);
@@ -85,7 +88,12 @@ router.post(
   "/bulk",
   requireAuth,
   requireSectionRole(["cr", "sr"]),
-  [body("holidays").isArray({ min: 1 })],
+  [
+    body("holidays").isArray({ min: 1, max: 200 }),
+    body("holidays.*.date").isISO8601(),
+    body("holidays.*.name").isString().trim().notEmpty(),
+    body("holidays.*.type").optional().isIn(["national", "college", "custom"]),
+  ],
   async (req, res, next) => {
     try {
       const errors = validationResult(req);
@@ -98,12 +106,12 @@ router.post(
 
       const results = [];
       for (const h of holidays) {
-        if (!h.date || !h.name) continue;
         const holiday = await prisma.holidayCalendar.upsert({
-          where: { sectionId_date: { sectionId, date: new Date(h.date) } },
+          where: { sectionId_date: { sectionId, date: dateOnly(h.date) } },
           update: { name: h.name, type: h.type || "national" },
-          create: { sectionId, date: new Date(h.date), name: h.name, type: h.type || "national" },
+          create: { sectionId, date: dateOnly(h.date), name: h.name, type: h.type || "national" },
         });
+        await syncAttendanceForSection(sectionId, holiday.date, holiday.date);
         results.push(holiday);
       }
 

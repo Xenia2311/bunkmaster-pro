@@ -19,7 +19,7 @@
 
 .section-list__item--active {
   border-color: var(--go);
-  background: rgba(61, 220, 151, 0.06);
+  background: color-mix(in srgb, var(--go) 6%, transparent);
 }
 
 .section-list__info {

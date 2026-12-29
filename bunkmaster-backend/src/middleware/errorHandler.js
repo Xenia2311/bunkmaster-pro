@@ -1,34 +1,24 @@
-/**
- * Centralized error handler. Catches errors passed via next(err)
- * and Prisma errors, returning a consistent JSON shape.
- */
+/** Turns thrown errors into a consistent JSON shape without leaking internals. */
 function errorHandler(err, req, res, next) {
-  console.error(err);
+  if (res.headersSent) return next(err);
 
-  // Prisma unique constraint violation
-  if (err.code === "P2002") {
-    return res.status(409).json({
-      error: "A record with this value already exists",
-      fields: err.meta?.target,
-    });
+  if (err.code === "P2002") return res.status(409).json({ error: "That already exists.", fields: err.meta?.target });
+  if (err.code === "P2025") return res.status(404).json({ error: "Not found. It may have been deleted." });
+  if (err.code === "P2003") return res.status(409).json({ error: "Something else still depends on this, so it can't be changed." });
+  if (err.code === "LIMIT_FILE_SIZE") {
+    return res.status(413).json({ error: `That file is too big. The limit is ${process.env.MAX_UPLOAD_MB || 25} MB.` });
   }
+  if (err.name === "MulterError") return res.status(400).json({ error: "The upload wasn't understood. Send one file at a time." });
 
-  // Prisma record not found
-  if (err.code === "P2025") {
-    return res.status(404).json({ error: "Record not found" });
+  const status = err.statusCode || err.status || 500;
+  if (status >= 500) {
+    console.error(err);
+    return res.status(status).json({ error: "Something went wrong on the server. Try again in a moment." });
   }
-
-  const status = err.statusCode || 500;
-  const message = err.message || "Internal server error";
-
-  res.status(status).json({ error: message });
+  res.status(status).json({ error: err.message });
 }
 
-/**
- * 404 handler for unmatched routes.
- */
 function notFoundHandler(req, res) {
   res.status(404).json({ error: `Route not found: ${req.method} ${req.originalUrl}` });
 }
-
 module.exports = { errorHandler, notFoundHandler };

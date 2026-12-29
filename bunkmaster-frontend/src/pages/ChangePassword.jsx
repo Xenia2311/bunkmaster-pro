@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { changePassword } from "../api/bulkImport";
+import { setToken } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import "../styles/page.css";
 
 export default function ChangePassword() {
-  const { user } = useAuth();
+  const { user, refreshMe } = useAuth();
+  const forced = user?.mustChangePassword;
   const navigate = useNavigate();
   const [current, setCurrent]   = useState("");
   const [next, setNext]         = useState("");
@@ -21,9 +23,10 @@ export default function ChangePassword() {
     if (next.length < 8)  { setError("New password must be at least 8 characters."); return; }
     setLoading(true);
     try {
-      await changePassword({ currentPassword: current, newPassword: next });
+      const res = await changePassword({ currentPassword: current, newPassword: next });
+      setToken(res.token); // other devices are logged out, this one stays in
       setSuccess(true);
-      setTimeout(() => navigate("/"), 2000);
+      setTimeout(async () => { await refreshMe(); navigate("/"); }, 1200);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -36,7 +39,7 @@ export default function ChangePassword() {
       <div className="eyebrow">Account</div>
       <h1 className="page-title">Change password</h1>
       <p className="page-sub">
-        {user?.name ? `Logged in as ${user.name}.` : ""} If you were pre-registered, your default password is your phone number.
+        {user?.name ? `Logged in as ${user.name}.` : ""} {forced ? "Your CR gave you a one-time password. Replace it with one only you know." : "You'll be logged out on your other devices."}
       </p>
 
       {error   && <div className="error-banner">{error}</div>}

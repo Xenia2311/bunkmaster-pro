@@ -5,7 +5,7 @@ import { createSection, joinSection, updateMyBatch } from "../api/sections";
 import { ApiError } from "../api/client";
 import "./Sections.css";
 
-const BRANCHES = ["CST", "CS", "IT", "AI", "DS", "ENC"];
+const BRANCHES = ["CST", "CS", "IT", "AI", "DS", "ENC", "ECE", "EEE", "ME", "CE", "OTHER"];
 const YEARS = [
   { value: "First",  label: "1st Year" },
   { value: "Second", label: "2nd Year" },
@@ -14,7 +14,7 @@ const YEARS = [
 ];
 
 export default function Sections() {
-  const { memberships, user, refreshMe, switchSection, activeSectionId } = useAuth();
+  const { memberships, refreshMe, switchSection, activeSectionId } = useAuth();
   const navigate = useNavigate();
 
   const [mode, setMode]       = useState("join");
@@ -29,6 +29,7 @@ export default function Sections() {
   // Create form
   const [branch, setBranch]                   = useState("");
   const [year, setYear]                       = useState("");
+  const [division, setDivision]               = useState("");
   const [institutionName, setInstitutionName] = useState("");
 
   // Batch change
@@ -58,6 +59,7 @@ export default function Sections() {
       const res = await createSection({
         branch,
         year,
+        division: division.trim() || undefined,
         institutionName: institutionName.trim() || undefined,
       });
       await refreshMe();
@@ -71,7 +73,7 @@ export default function Sections() {
   async function handleBatchChange(sectionId) {
     setError(null); setSuccess(null); setSubmitting(true);
     try {
-      await updateMyBatch(sectionId, user.id, Number(newBatch));
+      await updateMyBatch(sectionId, Number(newBatch));
       await refreshMe();
       setChangingBatchFor(null);
       setSuccess("Batch updated successfully.");
@@ -209,16 +211,20 @@ export default function Sections() {
                 {YEARS.map((y) => <option key={y.value} value={y.value}>{y.label}</option>)}
               </select>
             </div>
+            <div className="field" style={{ marginBottom: 0, flex: 1 }}>
+              <label htmlFor="division">Division (optional)</label>
+              <input id="division" value={division} maxLength={10} onChange={(e) => setDivision(e.target.value)} placeholder="e.g. A" />
+            </div>
           </div>
 
           {branch && year && (
             <div className="sections-create__preview surface--raised">
               <div className="eyebrow" style={{ marginBottom: 8 }}>This will create</div>
               <div className="sections-create__preview-name">
-                {branch} {YEARS.find((y) => y.value === year)?.label}
+                {branch} {YEARS.find((y) => y.value === year)?.label} {division.trim().toUpperCase()}
               </div>
               <p style={{ fontSize: "0.82rem", marginTop: 4 }}>
-                Only one class can exist per branch and year. If this class already exists, join it with the join code instead.
+                If your class already exists, join it with the join code instead.
               </p>
             </div>
           )}

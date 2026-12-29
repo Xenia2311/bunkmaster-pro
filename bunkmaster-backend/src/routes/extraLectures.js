@@ -216,7 +216,15 @@ router.patch(
 
       const { recordId, status } = req.body;
 
-      const record = await prisma.attendanceRecord.findUnique({ where: { id: recordId } });
+      const extra = await prisma.extraLecture.findFirst({
+        where: { id: req.params.extraLectureId, sectionId: req.params.sectionId },
+      });
+      if (!extra) return res.status(404).json({ error: "Extra lecture not found" });
+
+      // Only records that belong to this extra lecture
+      const record = await prisma.attendanceRecord.findFirst({
+        where: { id: recordId, subjectId: extra.subjectId, date: extra.date, timetableSlotId: null },
+      });
       if (!record) return res.status(404).json({ error: "Attendance record not found" });
 
       const updated = await prisma.attendanceRecord.update({

@@ -182,15 +182,15 @@
 }
 
 .role-badge--signal {
-  background: rgba(255, 79, 43, 0.12);
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
   color: var(--signal);
-  border: 1px solid rgba(255, 79, 43, 0.3);
+  border: 1px solid color-mix(in srgb, var(--signal) 30%, transparent);
 }
 
 .role-badge--caution {
-  background: rgba(255, 187, 51, 0.12);
+  background: color-mix(in srgb, var(--caution) 12%, transparent);
   color: var(--caution);
-  border: 1px solid rgba(255, 187, 51, 0.3);
+  border: 1px solid color-mix(in srgb, var(--caution) 30%, transparent);
 }
 
 .role-badge--ghost {
@@ -348,3 +348,5 @@
     grid-column: 1 / -1;
   }
 }
+select.role-badge { cursor: pointer; }
+select.role-badge option { background: var(--ink-2); color: var(--paper); }

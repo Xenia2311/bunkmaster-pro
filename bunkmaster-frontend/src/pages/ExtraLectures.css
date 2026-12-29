@@ -197,13 +197,13 @@
 }
 
 .el-att-row--present {
-  border-color: rgba(41, 224, 140, 0.35);
-  background: rgba(41, 224, 140, 0.05);
+  border-color: color-mix(in srgb, var(--go) 35%, transparent);
+  background: color-mix(in srgb, var(--go) 5%, transparent);
 }
 
 .el-att-row--absent {
-  border-color: rgba(255, 79, 43, 0.35);
-  background: rgba(255, 79, 43, 0.05);
+  border-color: color-mix(in srgb, var(--signal) 35%, transparent);
+  background: color-mix(in srgb, var(--signal) 5%, transparent);
 }
 
 .el-att-roll {
@@ -239,13 +239,13 @@
 }
 
 .el-member--present {
-  border-color: rgba(41, 224, 140, 0.4);
-  background: rgba(41, 224, 140, 0.06);
+  border-color: color-mix(in srgb, var(--go) 40%, transparent);
+  background: color-mix(in srgb, var(--go) 6%, transparent);
 }
 
 .el-member--absent {
-  border-color: rgba(255, 79, 43, 0.4);
-  background: rgba(255, 79, 43, 0.06);
+  border-color: color-mix(in srgb, var(--signal) 40%, transparent);
+  background: color-mix(in srgb, var(--signal) 6%, transparent);
 }
 
 @media (max-width: 640px) {

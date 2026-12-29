@@ -14,6 +14,7 @@ export function AuthProvider({ children }) {
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [offline, setOffline] = useState(false);
 
   const refreshMe = useCallback(async () => {
     if (!getToken()) {
@@ -24,6 +25,7 @@ export function AuthProvider({ children }) {
     }
     try {
       const data = await getMe();
+      setOffline(false);
       setUser(data.user);
       setMemberships(data.memberships);
 
@@ -37,10 +39,14 @@ export function AuthProvider({ children }) {
         return fallback;
       });
     } catch (err) {
-      // Token invalid/expired
-      setToken(null);
-      setUser(null);
-      setMemberships([]);
+      // Only an auth error ends the session; a sleeping server shouldn't log anyone out
+      if (err.status === 401) {
+        setToken(null);
+        setUser(null);
+        setMemberships([]);
+      } else {
+        setOffline(true);
+      }
       setError(err.message);
     } finally {
       setLoading(false);
@@ -50,6 +56,13 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     refreshMe();
   }, [refreshMe]);
+
+  // The session ended while the app was open
+  useEffect(() => {
+    const end = () => { setToken(null); setUser(null); setMemberships([]); };
+    window.addEventListener("bunkmaster:signed-out", end);
+    return () => window.removeEventListener("bunkmaster:signed-out", end);
+  }, []);
 
   const login = useCallback(
     async (credentials) => {
@@ -95,6 +108,7 @@ export function AuthProvider({ children }) {
     activeMembership,
     isClassAdmin: activeMembership?.role === "cr" || activeMembership?.role === "sr",
     loading,
+    offline,
     error,
     login,
     register,

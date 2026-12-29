@@ -1,7 +1,7 @@
 import { api } from "./client";
 
-export function createSection({ branch, year, institutionName }) {
-  return api.post("/sections", { branch, year, institutionName });
+export function createSection({ branch, year, division, institutionName }) {
+  return api.post("/sections", { branch, year, division, institutionName });
 }
 
 export function joinSection({ joinCode, batchNumber }) {
@@ -21,6 +21,10 @@ export function updateMember(sectionId, userId, body) {
 }
 
 /** Student updates their own batch number */
-export function updateMyBatch(sectionId, userId, batchNumber) {
-  return api.patch(`/sections/${sectionId}/members/${userId}`, { batchNumber });
+export function updateMyBatch(sectionId, batchNumber) {
+  return api.patch(`/sections/${sectionId}/me`, { batchNumber });
+}
+
+export function removeMember(sectionId, userId) {
+  return api.delete(`/sections/${sectionId}/members/${userId}`);
 }

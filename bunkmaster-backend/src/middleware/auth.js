@@ -27,6 +27,15 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ error: "User not found" });
     }
 
+    if (user.passwordChangedAt && payload.iat < Math.floor(user.passwordChangedAt.getTime() / 1000)) {
+      return res.status(401).json({ error: "Your password was changed. Log in again." });
+    }
+
+    // Imported accounts can only look themselves up and set a password
+    if (user.mustChangePassword && !["/auth/me", "/auth/change-password"].includes(req.baseUrl + req.path)) {
+      return res.status(403).json({ error: "Set your own password first.", code: "PASSWORD_CHANGE_REQUIRED" });
+    }
+
     // Attach user without the password hash
     const { passwordHash, ...safeUser } = user;
     req.user = safeUser;

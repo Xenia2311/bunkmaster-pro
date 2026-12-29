@@ -4,6 +4,8 @@ const { body, validationResult } = require("express-validator");
 const prisma = require("../utils/prisma");
 const { requireAuth, requireSectionRole } = require("../middleware/auth");
 
+const { tempPassword } = require("../utils/tempPassword");
+
 const router = express.Router({ mergeParams: true });
 const SALT_ROUNDS = 10;
 
@@ -11,19 +13,20 @@ const SALT_ROUNDS = 10;
  * POST /sections/:sectionId/bulk-import
  * CR/SR only: pre-register classmates and add them to the section.
  * body: {
- *   members: [{ name, email, phone, rollNumber? }],
+ *   members: [{ name, email, rollNumber? }],
  *   batchNumber?: 1-4 (default batch for all, individual batches not yet supported here)
  * }
+ * New accounts get a random temporary password, returned once in this response
+ * so the class rep can pass it on. It must be changed at first login.
  */
 router.post(
   "/",
   requireAuth,
   requireSectionRole(["cr", "sr"]),
   [
-    body("members").isArray({ min: 1 }),
+    body("members").isArray({ min: 1, max: 200 }),
     body("members.*.name").trim().notEmpty(),
     body("members.*.email").isEmail().normalizeEmail(),
-    body("members.*.phone").isString().trim().isLength({ min: 8, max: 15 }),
     body("members.*.rollNumber").optional({ nullable: true }).isInt({ min: 1 }),
     body("batchNumber").optional().isInt({ min: 1, max: 4 }),
   ],
@@ -42,16 +45,16 @@ router.post(
       for (const entry of members) {
         const email      = entry.email.toLowerCase().trim();
         const name       = entry.name.trim();
-        const phone      = entry.phone.trim().replace(/[\s\-\+]/g, "");
         const rollNumber = entry.rollNumber ? Number(entry.rollNumber) : null;
 
         try {
           let user  = await prisma.user.findUnique({ where: { email } });
           let isNew = false;
+          let password = null;
 
           if (!user) {
-            const passwordHash = await bcrypt.hash(phone, SALT_ROUNDS);
-            user  = await prisma.user.create({ data: { email, name, passwordHash } });
+            const passwordHash = await bcrypt.hash((password = tempPassword()), SALT_ROUNDS);
+            user  = await prisma.user.create({ data: { email, name, passwordHash, mustChangePassword: true } });
             isNew = true;
           }
 
@@ -82,11 +85,12 @@ router.post(
           });
 
           isNew
-            ? results.created.push({ name, email, rollNumber })
+            ? results.created.push({ name, email, rollNumber, temporaryPassword: password })
             : results.addedToSection.push({ name, email, rollNumber });
 
         } catch (e) {
-          results.failed.push({ name, email, reason: e.message });
+          console.error("Import failed for one member:", e.message);
+          results.failed.push({ name, email, reason: "Could not be saved. Check the email and try again." });
         }
       }
 

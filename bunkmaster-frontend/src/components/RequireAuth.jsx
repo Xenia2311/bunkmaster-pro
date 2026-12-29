@@ -1,4 +1,4 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 /**
@@ -6,7 +6,8 @@ import { useAuth } from "../context/AuthContext";
  * valid session. Shows nothing while the initial auth check is loading.
  */
 export function RequireAuth() {
-  const { user, loading } = useAuth();
+  const { user, loading, offline, refreshMe } = useAuth();
+  const { pathname } = useLocation();
 
   if (loading) {
     return (
@@ -16,8 +17,25 @@ export function RequireAuth() {
     );
   }
 
+  if (offline) {
+    return (
+      <div className="app-shell">
+        <div className="surface" style={{ textAlign: "center", padding: 48 }}>
+          <h2>Can't reach the server</h2>
+          <p style={{ margin: "10px 0 20px" }}>You're still logged in. If the server was asleep, it can take up to a minute to wake.</p>
+          <button className="btn btn--primary" onClick={refreshMe}>Try again</button>
+        </div>
+      </div>
+    );
+  }
+
   if (!user) {
     return <Navigate to="/login" replace />;
+  }
+
+  // Imported accounts must replace their one-time password first
+  if (user.mustChangePassword && pathname !== "/change-password") {
+    return <Navigate to="/change-password" replace />;
   }
 
   return <Outlet />;

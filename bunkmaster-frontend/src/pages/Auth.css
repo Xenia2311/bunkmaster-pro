@@ -5,8 +5,8 @@
   justify-content: center;
   padding: 24px;
   background-image:
-    radial-gradient(ellipse 55% 45% at 5% 10%, rgba(255,79,43,0.15), transparent 55%),
-    radial-gradient(ellipse 45% 40% at 95% 90%, rgba(41,224,140,0.08), transparent 50%);
+    radial-gradient(ellipse 55% 45% at 5% 10%, color-mix(in srgb, var(--signal) 15%, transparent), transparent 55%),
+    radial-gradient(ellipse 45% 40% at 95% 90%, color-mix(in srgb, var(--go) 8%, transparent), transparent 50%);
 }
 
 .auth-card {

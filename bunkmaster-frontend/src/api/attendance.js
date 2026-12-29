@@ -43,3 +43,8 @@ export function catchupAttendance(sectionId, userId, { from, to, status }) {
     { from, to, status }
   );
 }
+
+/** CR/SR: what is already marked for the class on a date */
+export function getClassDay(sectionId, date) {
+  return api.get(`/sections/${sectionId}/attendance/class/${date}`);
+}

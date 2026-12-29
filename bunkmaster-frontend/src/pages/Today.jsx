@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { getDayAttendance, markAttendance, bulkMarkAttendance, getMembers } from "../api/attendance";
+import { getDayAttendance, markAttendance, bulkMarkAttendance, getClassDay, getMembers } from "../api/attendance";
 import { getTimetable } from "../api/timetable";
 import { listCancellations } from "../api/cancellations";
 import { listHolidays } from "../api/holidays";
@@ -66,13 +66,18 @@ export default function Today() {
 
   // Load CR data: timetable + cancellations + holiday check
   useEffect(() => {
-    if (!crMode || !activeSectionId) return;
+    if (!crMode || !activeSectionId) return undefined;
+    let stale = false;
     Promise.all([
       getMembers(activeSectionId, { full: false }),
       getTimetable(activeSectionId),
       listCancellations(activeSectionId, { from: date, to: date }),
       listHolidays(activeSectionId, { from: date, to: date }),
-    ]).then(([m, tt, c, h]) => {
+      getClassDay(activeSectionId, date),
+    ]).then(([m, tt, c, h, day]) => {
+      if (stale) return;
+      // Start from what is already saved, so reopening a day shows it
+      setBulkState(Object.fromEntries(day.records.map((r) => [`${r.userId}-${r.timetableSlotId}-${r.subjectId}`, r.status])));
       setMembers(sortMembers(m.members));
       setTimetable(tt.timetable);
       setCancelled(c.cancellations || []);
@@ -81,7 +86,8 @@ export default function Today() {
       );
       setIsHoliday(!!holiday);
       setHolidayName(holiday?.name || "");
-    }).catch((err) => setError(err.message));
+    }).catch((err) => { if (!stale) setError(err.message); });
+    return () => { stale = true; };
   }, [crMode, activeSectionId, date]);
 
   const dayOfWeek = timetableDayOfWeek(date);
@@ -137,7 +143,10 @@ export default function Today() {
           if (continuationKeys.has(contKey)) continue; // skip continuation
 
           const pair = `${slot.id}|${labSlot.subject.id}`;
-          if (cancelledPairs.has(pair)) continue;
+          if (cancelledPairs.has(pair)) {
+            if (labSlot.isLabPair) continuationKeys.add(`${slot.slotIndex + 1}-${labSlot.batchNumber}`);
+            continue;
+          }
 
           const batchMembers = members.filter((m) => m.batchNumber === labSlot.batchNumber);
 

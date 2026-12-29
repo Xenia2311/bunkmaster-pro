@@ -5,22 +5,15 @@ import {
   deleteCancellation,
   getRescheduleOptions,
   rescheduleCancellation,
+  removeMakeup,
 } from "../api/cancellations";
-import { formatFriendlyDate, toISODate, DAY_NAMES, TIME_SLOTS } from "../utils/dates";
+import { formatFriendlyDate, shiftDate, todayISO, DAY_NAMES, TIME_SLOTS } from "../utils/dates";
 import "../styles/page.css";
 import "./Cancellations.css";
 
 function safeFormatDate(val) {
   if (!val) return "—";
   return formatFriendlyDate(String(val).slice(0, 10));
-}
-
-function addDays(isoDate, n) {
-  // Use shiftDate pattern to avoid UTC drift
-  const s = String(isoDate).slice(0, 10);
-  const [y, m, d] = s.split("-").map(Number);
-  const date = new Date(y, m - 1, d + n);
-  return date;
 }
 
 export default function Cancellations() {
@@ -38,10 +31,10 @@ export default function Cancellations() {
     if (!activeSectionId) return;
     setLoading(true); setError(null);
     try {
-      const from = toISODate(addDays(new Date(), -30));
-      const to   = toISODate(addDays(new Date(),  30));
+      const from = shiftDate(todayISO(), -30);
+      const to   = shiftDate(todayISO(), 60);
       const data = await listCancellations(activeSectionId, { from, to });
-      setCancellations(data.cancellations);
+      setCancellations(data.cancellations.filter((c) => !c.isSecondHour));
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
   }, [activeSectionId]);
@@ -58,6 +51,12 @@ export default function Cancellations() {
       setTimeout(() => setSuccess(null), 3000);
       if (optionsFor === cancellationId) setOptionsFor(null);
     } catch (err) { setError(err.message); }
+    finally { setActingId(null); }
+  }
+
+  async function handleRemoveMakeup(id) {
+    setActingId(id); setError(null);
+    try { await removeMakeup(activeSectionId, id); await load(); } catch (err) { setError(err.message); }
     finally { setActingId(null); }
   }
 
@@ -193,6 +192,9 @@ export default function Cancellations() {
                       </div>
                     </div>
                     <span className="cancellations__badge">Rescheduled</span>
+                    {isClassAdmin && (
+                      <button className="btn btn--ghost btn--sm" disabled={actingId === c.id} onClick={() => handleRemoveMakeup(c.id)}>Remove make-up</button>
+                    )}
                   </div>
                 ))}
               </div>

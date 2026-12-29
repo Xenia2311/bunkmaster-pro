@@ -2,6 +2,7 @@ const express = require("express");
 const { body, query, validationResult } = require("express-validator");
 const prisma = require("../utils/prisma");
 const { requireAuth, requireSectionRole } = require("../middleware/auth");
+const { dateOnly } = require("../utils/attendanceSync");
 
 const router = express.Router({ mergeParams: true });
 
@@ -32,8 +33,8 @@ router.get(
 
       if (from || to) {
         where.date = {};
-        if (from) where.date.gte = new Date(from);
-        if (to)   where.date.lte = new Date(to);
+        if (from) where.date.gte = dateOnly(from);
+        if (to)   where.date.lte = dateOnly(to);
       }
       if (type) where.type = type;
 
@@ -82,7 +83,7 @@ router.post(
           title,
           body:        bodyText || null,
           type:        type || "notice",
-          date:        new Date(date),
+          date:        dateOnly(date),
           createdById: req.user.id,
         },
         include: { createdBy: { select: { id: true, name: true } } },
@@ -128,7 +129,7 @@ router.patch(
           ...(title     !== undefined ? { title }              : {}),
           ...(bodyText  !== undefined ? { body: bodyText }     : {}),
           ...(type      !== undefined ? { type }               : {}),
-          ...(date      !== undefined ? { date: new Date(date) } : {}),
+          ...(date      !== undefined ? { date: dateOnly(date) } : {}),
         },
         include: { createdBy: { select: { id: true, name: true } } },
       });

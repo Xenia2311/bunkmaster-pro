@@ -44,6 +44,7 @@ router.put(
     body("subjectId").optional({ nullable: true }).isString(),
     body("labAssignments").optional().isArray(),
     body("labAssignments.*.batchNumber").optional().isInt({ min: 1, max: 4 }),
+    body("labAssignments.*.isLabPair").optional().isBoolean(),
     body("labAssignments.*.subjectId").optional({ nullable: true }).isString(),
   ],
   async (req, res, next) => {
@@ -102,7 +103,7 @@ router.put(
             await tx.timetableLabSlot.upsert({
              where: { timetableSlotId_batchNumber: { timetableSlotId: slot.id, batchNumber: la.batchNumber } },
              update: {
-             subjectId:  la.subjectId ?? null,
+             ...(la.subjectId !== undefined ? { subjectId: la.subjectId } : {}),
              ...(la.isLabPair !== undefined ? { isLabPair: la.isLabPair } : {}),
              },
              create: {

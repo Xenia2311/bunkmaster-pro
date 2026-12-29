@@ -38,7 +38,8 @@ export class ApiError extends Error {
  * @param {boolean} [options.auth] - whether to attach Authorization header (default true)
  */
 export async function apiRequest(path, { method = "GET", body, auth = true } = {}) {
-  const headers = { "Content-Type": "application/json" };
+  const isForm = body instanceof FormData;
+  const headers = isForm || body === undefined ? {} : { "Content-Type": "application/json" };
 
   if (auth) {
     const token = getToken();
@@ -52,11 +53,11 @@ export async function apiRequest(path, { method = "GET", body, auth = true } = {
     response = await fetch(`${API_URL}${path}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: isForm ? body : body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch (err) {
     throw new ApiError(
-      "Could not reach the server. Is the backend running and is VITE_API_URL correct?",
+      "Can't reach the server. Check your connection and try again.",
       0,
       err
     );
@@ -73,11 +74,22 @@ export async function apiRequest(path, { method = "GET", body, auth = true } = {
   }
 
   if (!response.ok) {
+    if (response.status === 401 && auth) window.dispatchEvent(new Event("bunkmaster:signed-out"));
     const message = data?.error || `Request failed with status ${response.status}`;
     throw new ApiError(message, response.status, data?.details);
   }
 
   return data;
+}
+
+/** Download a protected file and hand it to the browser */
+export async function downloadFile(path, fileName) {
+  const response = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+  if (!response.ok) throw new ApiError("That file couldn't be downloaded. Try again.", response.status);
+  const url = URL.createObjectURL(await response.blob());
+  const link = Object.assign(document.createElement("a"), { href: url, download: fileName });
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
 export const api = {

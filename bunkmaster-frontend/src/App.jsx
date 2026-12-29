@@ -16,6 +16,9 @@ import ExtraLectures from "./pages/ExtraLectures";
 import Admin from "./pages/Admin";
 import BulkImport from "./pages/BulkImport";
 import ChangePassword from "./pages/ChangePassword";
+import Prep from "./pages/Prep";
+import PrepSubject from "./pages/PrepSubject";
+import PrepPaper from "./pages/PrepPaper";
 
 export default function App() {
   const { user } = useAuth();
@@ -32,11 +35,15 @@ export default function App() {
         <Route element={<RequireAuth />}>
           {/* Section picker - accessible even without an active section */}
           <Route path="/sections" element={<Sections />} />
+          <Route path="/change-password" element={<ChangePassword />} />
 
           {/* Routes that require an active section */}
           <Route element={<RequireSection />}>
             <Route path="/" element={<Dashboard />} />
             <Route path="/today" element={<Today />} />
+            <Route path="/prep" element={<Prep />} />
+            <Route path="/prep/paper/:documentId" element={<PrepPaper />} />
+            <Route path="/prep/:subjectId" element={<PrepSubject />} />
             <Route path="/timetable" element={<Timetable />} />
             <Route path="/members" element={<Members />} />
             <Route path="/notices" element={<NoticeBoard />} />
@@ -44,7 +51,6 @@ export default function App() {
             <Route path="/cancellations" element={<Cancellations />} />
             <Route path="/admin" element={<Admin />} />
             <Route path="/bulk-import" element={<BulkImport />} />
-            <Route path="/change-password" element={<ChangePassword />} />
           </Route>
         </Route>
 

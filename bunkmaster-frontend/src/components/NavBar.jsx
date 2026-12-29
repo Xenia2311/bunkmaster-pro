@@ -6,6 +6,7 @@ import "./NavBar.css";
 const NAV_ITEMS = [
   { to: "/",               label: "Dashboard",  icon: "⬡"  },
   { to: "/today",          label: "Today",      icon: "☀"  },
+  { to: "/prep",           label: "Exam prep",  icon: "📖"  },
   { to: "/notices",        label: "Notices",    icon: "📢"  },
   { to: "/timetable",      label: "Timetable",  icon: "📅"  },
   { to: "/members",        label: "Members",    icon: "👥"  },
@@ -22,7 +23,7 @@ export default function NavBar() {
   const { user, activeMembership, memberships, switchSection, logout, isClassAdmin } = useAuth();
   const navigate = useNavigate();
 
-  if (!user) return null;
+  if (!user || user.mustChangePassword) return null;
 
   const allItems = isClassAdmin ? [...NAV_ITEMS, ...CR_ITEMS] : NAV_ITEMS;
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { getMembers, getReport, catchupAttendance } from "../api/attendance";
-import { updateMember } from "../api/sections";
+import { removeMember, updateMember } from "../api/sections";
 import { todayISO } from "../utils/dates";
 import "../styles/page.css";
 import "./Members.css";
@@ -27,7 +27,7 @@ function sortMembers(members) {
 }
 
 export default function Members() {
-  const { activeSectionId, isClassAdmin } = useAuth();
+  const { activeSectionId, isClassAdmin, user, refreshMe } = useAuth();
 
   const [tab, setTab]         = useState("directory");
   const [members, setMembers] = useState([]);
@@ -79,6 +79,24 @@ export default function Members() {
           m.userId === userId ? { ...m, rollNumber: res.rollNumber ?? null } : m
         ))
       );
+    } catch (err) { setError(err.message); }
+  }
+
+  async function handleRole(m, role) {
+    setError(null);
+    try {
+      await updateMember(activeSectionId, m.userId, { role });
+      setMembers((prev) => prev.map((x) => (x.userId === m.userId ? { ...x, role } : x)));
+      if (m.userId === user.id) await refreshMe();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function handleRemove(m) {
+    if (!window.confirm(`Remove ${m.name} from this class? Their marked attendance is kept in case they rejoin.`)) return;
+    setError(null);
+    try {
+      await removeMember(activeSectionId, m.userId);
+      setMembers((prev) => prev.filter((x) => x.userId !== m.userId));
     } catch (err) { setError(err.message); }
   }
 
@@ -198,13 +216,20 @@ export default function Members() {
                       <span className="roll-badge">#{m.rollNumber}</span>
                     ) : null}
 
-                    <span className={`role-badge ${roleMeta.cls}`}>{roleMeta.label}</span>
+                    {isClassAdmin ? (
+                      <select className={`role-badge ${roleMeta.cls}`} value={m.role} onChange={(e) => handleRole(m, e.target.value)} aria-label={`Role of ${m.name}`}>
+                        <option value="student">Student</option><option value="cr">CR</option><option value="sr">SR</option>
+                      </select>
+                    ) : <span className={`role-badge ${roleMeta.cls}`}>{roleMeta.label}</span>}
                     <span className="eyebrow">B{m.batchNumber}</span>
 
                     {pct !== null && pct !== undefined && (
                       <span className={`stat-pill ${pct >= target ? "stat-pill--go" : "stat-pill--signal"}`}>
                         {pct}%
                       </span>
+                    )}
+                    {isClassAdmin && m.userId !== user.id && (
+                      <button className="btn btn--ghost btn--sm" onClick={() => handleRemove(m)} title="Remove from class" aria-label={`Remove ${m.name}`}>✕</button>
                     )}
                   </div>
                 </div>
@@ -226,6 +251,9 @@ export default function Members() {
             </div>
             <button className="btn btn--ghost btn--sm" onClick={loadReport} disabled={loading}>
               Refresh
+            </button>
+            <button className="btn btn--ghost btn--sm" onClick={() => downloadReport(report, target)} disabled={!report}>
+              Download CSV
             </button>
           </div>
 
@@ -268,6 +296,20 @@ export default function Members() {
       )}
     </div>
   );
+}
+
+/** Opens in Excel or Google Sheets */
+function downloadReport(report, target) {
+  // A leading = + - @ would be run as a formula by spreadsheet apps
+  const cell = (v) => { const s = String(v ?? ""); return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
+  const rows = [["Roll no.", "Name", "Email", "Overall %", ...report.subjects.map((s) => `${s.name} %`), `Below ${target}% in`]];
+  for (const r of report.rows) {
+    const low = r.subjects.filter((s) => s.atRisk).map((s) => report.subjects.find((x) => x.id === s.subjectId)?.name);
+    rows.push([r.rollNumber, r.name, r.email, r.overall.percentage, ...r.subjects.map((s) => s.percentage), low.join("; ")]);
+  }
+  const url = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
+  Object.assign(document.createElement("a"), { href: url, download: `attendance-${todayISO()}.csv` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 function RollNumberInput({ value, onSave }) {

@@ -3,6 +3,8 @@ const bcrypt = require("bcryptjs");
 const { body, validationResult } = require("express-validator");
 const prisma = require("../utils/prisma");
 const { requireAuth } = require("../middleware/auth");
+const { signToken } = require("../utils/jwt");
+const { loginPerAddress } = require("../middleware/limits");
 
 const router = express.Router();
 const SALT_ROUNDS = 10;
@@ -13,6 +15,7 @@ const SALT_ROUNDS = 10;
  */
 router.post(
   "/change-password",
+  loginPerAddress,
   requireAuth,
   [
     body("currentPassword").notEmpty().withMessage("Current password is required"),
@@ -30,13 +33,18 @@ router.post(
       const user = await prisma.user.findUnique({ where: { id: req.user.id } });
       const match = await bcrypt.compare(currentPassword, user.passwordHash);
       if (!match) {
-        return res.status(401).json({ error: "Current password is incorrect" });
+        return res.status(400).json({ error: "Current password is incorrect" });
+      }
+
+      if (currentPassword === newPassword) {
+        return res.status(400).json({ error: "Choose a password you haven't used here." });
       }
 
       const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
-      await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+      await prisma.user.update({ where: { id: user.id }, data: { passwordHash, mustChangePassword: false, passwordChangedAt: new Date() } });
 
-      res.json({ success: true, message: "Password updated successfully" });
+      // Other devices are signed out; this one continues with a fresh token
+      res.json({ success: true, message: "Password updated successfully", token: signToken(user.id) });
     } catch (err) {
       next(err);
     }

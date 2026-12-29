@@ -18,6 +18,10 @@ model User {
   id           String   @id @default(uuid())
   email        String   @unique
   passwordHash String
+  // Set for accounts created by class import: they must pick their own password first
+  mustChangePassword Boolean   @default(false)
+  // Tokens issued before this moment stop working
+  passwordChangedAt  DateTime?
   name         String
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -29,11 +33,9 @@ model User {
   subjectsCreated   Subject[]           @relation("SubjectCreatedBy")
   announcementsMade Announcement[]      @relation("AnnouncementCreatedBy")
   extraLecturesMade ExtraLecture[]      @relation("ExtraLectureCreatedBy")
+  studyDocuments    StudyDocument[]
+  preparedQuestions PreparedQuestion[]
 }
-
-// ---------------------------------------------------------------------------
-// SECTIONS (a class/batch, e.g. "CS 3rd Year - Section B - 2026")
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // SECTIONS (a class/batch, e.g. DS 3rd Year)
@@ -46,6 +48,11 @@ enum Branch {
   AI
   DS
   ENC
+  ECE
+  EEE
+  ME
+  CE
+  OTHER
 }
 
 enum AcademicYear {
@@ -59,6 +66,7 @@ model Section {
   id                String       @id @default(uuid())
   branch            Branch
   year              AcademicYear
+  division          String? // e.g. "A", "B" when a year has several sections
   institutionName   String?
   joinCode          String       @unique
   semesterStartDate DateTime?    @db.Date
@@ -72,8 +80,10 @@ model Section {
   cancellations  Cancellation[]
   announcements  Announcement[]
   extraLectures  ExtraLecture[]
+  studyDocuments StudyDocument[]
 
-  @@unique([branch, year])
+  // Uniqueness (institution + branch + year + division) is checked in routes/sections.js
+  @@index([branch, year])
 }
 
 enum SectionRole {
@@ -87,7 +97,7 @@ model SectionMembership {
   userId      String
   sectionId   String
   role        SectionRole @default(student)
-  batchNumber Int         @default(0) // 0-3, which lab batch (1-4) this student belongs to
+  batchNumber Int         @default(1) // which lab batch (1-4) this student belongs to
   rollNumber  Int? 
   joinedAt    DateTime    @default(now())
 
@@ -119,6 +129,8 @@ model Subject {
   attendanceRecords AttendanceRecord[]
   cancellations     Cancellation[]
   extraLectures     ExtraLecture[]
+  studyDocuments    StudyDocument[]
+  studyGuides       StudyGuide[]
 
   @@index([sectionId])
 }
@@ -154,7 +166,7 @@ model TimetableLabSlot {
   timetableSlotId String
   batchNumber     Int // 1-4
   subjectId       String?
-  isLabPair       Boolean @default(false)   // ← ADD
+  isLabPair       Boolean @default(false) // true on the first hour of a 2-hour lab
   pairedSlotIndex Int?    
 
   timetableSlot TimetableSlot @relation(fields: [timetableSlotId], references: [id], onDelete: Cascade)
@@ -251,6 +263,7 @@ model AttendanceRecord {
 
   @@unique([userId, subjectId, date, timetableSlotId])
   @@index([userId, subjectId])
+  @@index([subjectId, date])
 }
 
 // ---------------------------------------------------------------------------
@@ -318,4 +331,112 @@ model PushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// EXAM PREP (uploaded notes, books, syllabus and previous year papers)
+// ---------------------------------------------------------------------------
+
+enum DocumentKind {
+  pyq
+  notes
+  book
+  syllabus
+}
+
+enum DocumentVisibility {
+  section // everyone in the class
+  private // only the uploader
+}
+
+enum DocumentStatus {
+  processing
+  ready
+  failed
+}
+
+model StudyDocument {
+  id           String             @id @default(uuid())
+  sectionId    String
+  subjectId    String
+  uploadedById String
+  kind         DocumentKind
+  visibility   DocumentVisibility @default(section)
+  title        String
+  examYear     Int? // previous year papers only
+  examType     String? // "end", "mid", "class" or null
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  sha256       String
+  status       DocumentStatus     @default(processing)
+  statusNote   String? // plain-language reason when failed, or a caution when ready
+  pageCount    Int?
+  usedOcr      Boolean            @default(false)
+  createdAt    DateTime           @default(now())
+
+  section    Section            @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  subject    Subject            @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  uploadedBy User               @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+  file       StudyDocumentFile?
+  passages   StudyPassage[]
+  questions  PaperQuestion[]
+
+  @@index([sectionId, subjectId])
+}
+
+// Kept in its own table so listing documents never loads the file bytes
+model StudyDocumentFile {
+  documentId String        @id
+  bytes      Bytes
+  document   StudyDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+}
+
+model StudyPassage {
+  id         String        @id @default(uuid())
+  documentId String
+  page       Int
+  position   Int
+  text       String
+  document   StudyDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+}
+
+model PaperQuestion {
+  id         String             @id @default(uuid())
+  documentId String
+  position   Int
+  label      String?
+  text       String
+  marks      Float?
+  document   StudyDocument      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  preparedBy PreparedQuestion[]
+
+  @@index([documentId])
+}
+
+model PreparedQuestion {
+  userId     String
+  questionId String
+  createdAt  DateTime      @default(now())
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question   PaperQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, questionId])
+}
+
+// Optional AI-written answer outlines, cached so a class pays for each one once
+model StudyGuide {
+  id          String   @id @default(uuid())
+  subjectId   String
+  topicHash   String
+  content     Json
+  model       String
+  createdById String
+  createdAt   DateTime @default(now())
+  subject     Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([subjectId, topicHash])
+  @@index([createdById, createdAt])
 }

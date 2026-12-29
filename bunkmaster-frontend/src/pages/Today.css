@@ -1,9 +1,9 @@
 /* ─── CR marked badge ────────────────────────────────────────── */
 .today__cr-badge {
   display: inline-block;
-  background: rgba(255,79,43,0.15);
+  background: color-mix(in srgb, var(--signal) 15%, transparent);
   color: var(--signal);
-  border: 1px solid rgba(255,79,43,0.3);
+  border: 1px solid color-mix(in srgb, var(--signal) 30%, transparent);
   border-radius: 4px;
   font-family: var(--font-mono);
   font-size: 0.55rem;
@@ -84,21 +84,21 @@
 }
 
 .today__badge--go {
-  background: rgba(41,224,140,0.12);
+  background: color-mix(in srgb, var(--go) 12%, transparent);
   color: var(--go);
-  border: 1px solid rgba(41,224,140,0.3);
+  border: 1px solid color-mix(in srgb, var(--go) 30%, transparent);
 }
 
 .today__badge--signal {
-  background: rgba(255,79,43,0.12);
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
   color: var(--signal);
-  border: 1px solid rgba(255,79,43,0.3);
+  border: 1px solid color-mix(in srgb, var(--signal) 30%, transparent);
 }
 
 .today__badge--caution {
-  background: rgba(255,187,51,0.12);
+  background: color-mix(in srgb, var(--caution) 12%, transparent);
   color: var(--caution);
-  border: 1px solid rgba(255,187,51,0.3);
+  border: 1px solid color-mix(in srgb, var(--caution) 30%, transparent);
 }
 
 .today__badge--ghost {
@@ -174,13 +174,13 @@
 }
 
 .cr-member--present {
-  border-color: rgba(41,224,140,0.4);
-  background: rgba(41,224,140,0.06);
+  border-color: color-mix(in srgb, var(--go) 40%, transparent);
+  background: color-mix(in srgb, var(--go) 6%, transparent);
 }
 
 .cr-member--absent {
-  border-color: rgba(255,79,43,0.4);
-  background: rgba(255,79,43,0.06);
+  border-color: color-mix(in srgb, var(--signal) 40%, transparent);
+  background: color-mix(in srgb, var(--signal) 6%, transparent);
 }
 
 .cr-member__roll {
@@ -251,8 +251,8 @@
 /* ─── Holiday banner ─────────────────────────────────────────── */
 .today-holiday-banner {
   display: inline-block;
-  background: rgba(255,187,51,0.1);
-  border: 1px solid rgba(255,187,51,0.35);
+  background: color-mix(in srgb, var(--caution) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--caution) 35%, transparent);
   color: var(--caution);
   border-radius: var(--r-sm);
   padding: 6px 12px;
@@ -263,9 +263,9 @@
 /* ─── Lab batch badge in slot header ─────────────────────────── */
 .cr-slot__batch-badge {
   display: inline-block;
-  background: rgba(255,187,51,0.12);
+  background: color-mix(in srgb, var(--caution) 12%, transparent);
   color: var(--caution);
-  border: 1px solid rgba(255,187,51,0.3);
+  border: 1px solid color-mix(in srgb, var(--caution) 30%, transparent);
   border-radius: 4px;
   font-family: var(--font-mono);
   font-size: 0.65rem;

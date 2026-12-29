@@ -23,7 +23,7 @@ router.get("/", requireAuth, requireSectionRole(null), async (req, res, next) =>
 
 /**
  * POST /sections/:sectionId/subjects
- * Any member can propose a subject (kept simple); could be restricted to CR/SR if desired.
+ * CR/SR only.
  * body: { name, semesterTotal? }
  */
 router.post(
@@ -120,7 +120,12 @@ router.delete(
         return res.status(404).json({ error: "Subject not found in this section" });
       }
 
-      await prisma.subject.delete({ where: { id: subject.id } });
+      await prisma.$transaction([
+        prisma.cancellation.deleteMany({ where: { subjectId: subject.id } }),
+        prisma.timetableLabSlot.updateMany({ where: { subjectId: subject.id }, data: { subjectId: null, isLabPair: false } }),
+        prisma.timetableSlot.updateMany({ where: { subjectId: subject.id }, data: { subjectId: null } }),
+        prisma.subject.delete({ where: { id: subject.id } }),
+      ]);
 
       res.json({ success: true });
     } catch (err) {

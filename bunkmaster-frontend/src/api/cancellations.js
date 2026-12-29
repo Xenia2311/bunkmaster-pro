@@ -27,3 +27,7 @@ export function rescheduleCancellation(sectionId, cancellationId, { date, timeta
     timetableSlotId,
   });
 }
+
+export function removeMakeup(sectionId, cancellationId) {
+  return api.post(`/sections/${sectionId}/cancellations/${cancellationId}/unschedule`);
+}
