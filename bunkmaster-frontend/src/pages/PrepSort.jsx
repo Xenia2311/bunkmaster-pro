@@ -68,12 +68,13 @@ export default function PrepSort() {
     );
   }
   const unknown = rows.filter((r) => !r.subjectId).length;
+  const noYear = isPapers ? saving.filter((r) => !r.examYear).length : 0;
 
   return (
     <div className="app-shell">
       <Link to="/prep" className="back">Back to Exam prep</Link>
       <div className="page-head"><div><h1>Check the sorting</h1>
-        <p>{file.fileName} holds {rows.length} {rows.length === 1 ? noun[0] : noun[1]}. Fix anything that's wrong, then save.{unknown > 0 && ` ${unknown} ${unknown === 1 ? "isn't" : "aren't"} one of your subjects, so ${unknown === 1 ? "it's" : "they're"} set to not save.`}</p></div></div>
+        <p>{file.fileName} holds {rows.length} {rows.length === 1 ? noun[0] : noun[1]}. Fix anything that's wrong, then save.{unknown > 0 && ` ${unknown} ${unknown === 1 ? "isn't" : "aren't"} one of your subjects, so ${unknown === 1 ? "it's" : "they're"} set to not save.`}{noYear > 0 && ` ${noYear} ${noYear === 1 ? "paper needs" : "papers need"} a year: it couldn't be read, so type it in.`}</p></div></div>
       {file.statusNote && <div className="error-banner">{file.statusNote}</div>}
       {error && <div className="error-banner" role="alert">{error}</div>}
       <ol className="paper-sheet sort">
@@ -95,7 +96,7 @@ export default function PrepSort() {
               {r.choice === NEW && <div className="field"><label htmlFor={`name-${r.id}`}>New subject</label><input id={`name-${r.id}`} value={r.newName} maxLength={100} onChange={(e) => patch(r.id, { newName: e.target.value })} /></div>}
               {isPapers && r.choice !== SKIP && (
                 <>
-                  <div className="field sort__year"><label htmlFor={`year-${r.id}`}>Year</label><input id={`year-${r.id}`} type="number" min="1990" max={new Date().getFullYear()} value={r.examYear} onChange={(e) => patch(r.id, { examYear: e.target.value })} /></div>
+                  <div className="field sort__year"><label htmlFor={`year-${r.id}`}>Year</label><input id={`year-${r.id}`} type="number" min="1990" max={new Date().getFullYear()} placeholder="Type it" value={r.examYear} onChange={(e) => patch(r.id, { examYear: e.target.value })} /></div>
                   <div className="field"><label htmlFor={`type-${r.id}`}>Exam</label>
                     <select id={`type-${r.id}`} value={r.examType} onChange={(e) => patch(r.id, { examType: e.target.value })}><option value="end">End semester</option><option value="mid">Mid semester</option><option value="class">Class test</option></select></div>
                 </>

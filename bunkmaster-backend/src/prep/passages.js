@@ -41,7 +41,7 @@ function parseSyllabus(text) {
       .split(/\n\s*(?:text\s*books?|reference(?:s| books?)?|course outcomes?|list of)\b/i)[0];
     const [first, ...rest] = body.trim().split(/\n/);
     const topics = `${rest.length ? rest.join(" ") : first}`.replace(/\(\s*\d+\s*(?:hrs?|hours?|lectures?)\s*\)/gi, "")
-      .split(/[,;•\n]|\.\s|\s[-–]\s|:\s/).map((t) => t.replace(/\s+/g, " ").trim().replace(/\.$/, "")).filter((t) => t.length > 3 && t.length < 90);
+      .split(/[,;•\n]|\.\s|\s[-–]\s|:\s|\s*[-–]\s+(?=[A-Z])|\s[-–](?=[A-Z])/).map((t) => t.replace(/\s+/g, " ").trim().replace(/\.$/, "")).filter((t) => (t.length > 3 || /^[A-Z]{3}$/.test(t)) && t.length < 90);
     const kind = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
     return { name: `${kind} ${m[2].toUpperCase()}`, title: rest.length ? first.trim().replace(/[:.]$/, "").slice(0, 80) : "", topics, text: body };
   }).filter((u) => u.text.trim().length > 10).slice(0, 15);

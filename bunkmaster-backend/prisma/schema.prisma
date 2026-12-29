@@ -396,8 +396,9 @@ model StudyDocument {
 // Kept in its own table so listing documents never loads the file bytes
 model StudyDocumentFile {
   documentId String        @id
-  bytes      Bytes
+  bytes      Bytes // empty when the file is stored in chunks
   document   StudyDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunks     FileChunk[]
 }
 
 model StudyPassage {
@@ -505,6 +506,22 @@ model CombinedFile {
 
   section    Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   uploadedBy User    @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+  chunks     FileChunk[]
 
   @@index([sectionId, uploadedById])
+}
+
+/// Uploaded files, in 1 MB pieces
+model FileChunk {
+  id         String  @id @default(uuid())
+  documentId String?
+  combinedId String?
+  position   Int
+  bytes      Bytes
+
+  document StudyDocumentFile? @relation(fields: [documentId], references: [documentId], onDelete: Cascade)
+  combined CombinedFile?      @relation(fields: [combinedId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, position])
+  @@index([combinedId, position])
 }

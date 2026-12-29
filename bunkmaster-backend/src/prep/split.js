@@ -5,6 +5,8 @@
  */
 const { parsePaper } = require("./parsePaper");
 const { Space, cos, stem } = require("./analysis");
+const { tidySyllabus } = require("./syllabusTable");
+const { pageStartsPaper, readHeader } = require("./paperHeader");
 
 // ── Matching subject names ─────────────────────────────────────
 const ROMAN = { i: "1", ii: "2", iii: "3", iv: "4", v: "5", vi: "6" };
@@ -60,7 +62,7 @@ function bestSubject(name, subjects) {
 // ── Lines and headings ─────────────────────────────────────────
 function toLines(pages) {
   return pages.flatMap((p) => p.text.split(/\r?\n/).map((t) => t.replace(/\t/g, "    ").replace(/\s+$/, "")).filter((t) => t.trim())
-    .map((text, at) => ({ page: p.page, at, text })));
+    .map((text, at) => ({ page: p.page, at, text, ocr: !!p.ocr })));
 }
 const UNIT = /^\s*(?:unit|module|chapter)\s*(?:no\.?)?\s*[-–:.]?\s*([ivx]+|\d+)\b/i;
 const LABEL = /^\s*(?:(?:name\s+of\s+(?:the\s+)?)?(?:course|subject|paper)\s*(?:title|name)\s*[:\-–]*|(?:subject|course|paper)\s*[:\-–]+)\s*(.+)$/i;
@@ -96,7 +98,7 @@ function headingOf(line, subjects) {
 
 // ── Syllabus ───────────────────────────────────────────────────
 function splitSyllabus(pages, subjects) {
-  const lines = toLines(pages);
+  const lines = toLines(tidySyllabus(pages));
   const heads = [];
   lines.forEach((l, i) => { const h = headingOf(l, subjects); if (h) heads.push({ ...h, i }); });
 
@@ -143,6 +145,12 @@ function splitSyllabus(pages, subjects) {
     }
   }
 
+  // Whatever little stands above a heading on its page belongs to that subject
+  starts.forEach((st, k) => {
+    const top = st.i - lines[st.i].at;
+    if (st.i - top <= 6 && top > (starts[k - 1]?.i ?? -1) && !lines.slice(top, st.i).some((l) => UNIT.test(l.text))) st.i = top;
+  });
+
   return starts.map((s, k) => ({ ...s, lines: lines.slice(s.i, starts[k + 1]?.i ?? lines.length) }))
     .filter((p) => p.lines.slice(1).reduce((n, l) => n + l.text.length, 0) >= 80)
     .map((p) => ({ title: titleCase(p.title), code: p.code || null, lines: p.lines, units: p.lines.filter((l) => UNIT.test(l.text)).length }));
@@ -175,10 +183,23 @@ function splitPapers(pages, subjects) {
   const isQ = (l) => QUESTION.test(l.text) && !/assume|figures? to the right|compulsory|suitable data|calculator/i.test(l.text);
   const starts = new Set();
 
+  // 0. Papers that begin on a fresh page: judged by the page as a whole, since
+  // stamps and handwriting often spoil parts of a scanned header
+  const heads = new Map(pages.map((p) => [p.page, p.head || ""]));
+  const fresh = new Set(pages.filter((p) => pageStartsPaper(p)).map((p) => p.page));
+  const inHeader = new Set();
+  lines.forEach((l, i) => {
+    if (!fresh.has(l.page)) return;
+    if (l.at === 0) starts.add(i);
+    const top = i - l.at, page = lines.slice(top, top + 26).filter((x) => x.page === l.page);
+    const rules = page.reduce((k, x, n) => (/compulsory|remaining|assume|figures?\b.*marks/i.test(x.text) ? n : k), -1);
+    if (l.at <= rules || !lines.slice(top, i).some(isQ)) inHeader.add(i);
+  });
+
   // 1. A proper paper header: "Time: 3 Hours  Max. Marks: 70"
   let lastAnchor = -99;
   lines.forEach((l, i) => {
-    if (!MARKS_LINE.test(l.text) || QUESTION.test(l.text)) return;
+    if (inHeader.has(i) || !MARKS_LINE.test(l.text) || QUESTION.test(l.text)) return;
     // "Time" and "Max Marks" on neighbouring lines are the same header
     const same = lastAnchor >= 0 && i - lastAnchor <= 8 && !lines.slice(lastAnchor, i).some(isQ);
     lastAnchor = i;
@@ -189,6 +210,7 @@ function splitPapers(pages, subjects) {
   });
   // 2. Question banks: a subject or a year on its own line, followed by questions
   lines.forEach((l, i) => {
+    if (inHeader.has(i)) return;
     // Still inside a heading that has already started: no question since it began
     if ([...starts].some((s) => i >= s && !lines.slice(s, i).some(isQ))) return;
     const h = headingOf(l, subjects);
@@ -206,21 +228,26 @@ function splitPapers(pages, subjects) {
     const firstQ = body.findIndex((l, i) => i > 0 && isQ(l));
     const head = body.slice(0, Math.min(15, firstQ > 0 ? firstQ + 1 : 15));
     const headText = head.map((l) => l.text).join("\n");
-    let title = "", code = headText.match(new RegExp(`\\b${CODE}\\b`))?.[0] || null;
+    let header = null, title = "", code = headText.match(new RegExp(`\\b${CODE}\\b`))?.[0] || null;
     const found = head.map((l) => headingOf(l, subjects)).filter(Boolean);
     const pick = found.find((h) => h.kind === "label") || found.find((h) => h.kind === "known") || found.find((h) => h.kind === "code");
     if (pick) { title = titleCase(pick.title); code = pick.code || code; }
+    if (fresh.has(body[0].page) && body[0].at === 0) {
+      const h = readHeader(body.filter((l) => l.page === body[0].page).map((l) => l.text), heads.get(body[0].page), subjects);
+      if (h.known || !pick || pick.kind !== "label") title = h.known || h.title || title;
+      header = h;
+    }
     if (!title && head.length <= 2 && carried) { title = carried.title; code = code || carried.code; } // "2023" under the same subject
     if (title) carried = { title, code };
     const questions = parsePaper(groupPages(body));
     if (!questions.length) return;
-    const year = yearOf(headText);
+    const year = header ? header.year : yearOf(headText);
     const prev = parts[parts.length - 1];
     const first = Number(questions[0].label?.match(/^Q(\d+)/)?.[1] || 0);
     // A repeated page header in the middle of one paper
-    if (prev && first > 1 && first >= prev.lastQ && (!title || nameScore(title, prev.title) >= 0.85) && (!year || year === prev.examYear)) {
+    if (prev && !header && first > 1 && first >= prev.lastQ && (!title || nameScore(title, prev.title) >= 0.85) && (!year || year === prev.examYear)) {
       prev.lines.push(...body); prev.questions = parsePaper(groupPages(prev.lines));
-    } else parts.push({ title, code, lines: body, questions, examYear: year, examType: examTypeOf(headText) });
+    } else parts.push({ title, code, lines: body, questions, examYear: year, examType: examTypeOf(headText) || (header?.choice && questions.some((q) => /^Q[67]/.test(q.label || "")) ? "end" : null) });
     const now = parts[parts.length - 1];
     now.lastQ = Math.max(...now.questions.map((q) => Number(q.label?.match(/^Q(\d+)/)?.[1] || 0)));
   });
@@ -229,8 +256,11 @@ function splitPapers(pages, subjects) {
 
 function groupPages(lines) {
   const by = new Map();
-  for (const l of lines) by.set(l.page, `${by.has(l.page) ? `${by.get(l.page)}\n` : ""}${l.text}`);
-  return [...by].map(([page, text]) => ({ page, text }));
+  for (const l of lines) {
+    const p = by.get(l.page);
+    if (p) p.text += `\n${l.text}`; else by.set(l.page, { page: l.page, text: l.text, ...(l.ocr ? { ocr: true } : {}) });
+  }
+  return [...by.values()];
 }
 
 /**
@@ -254,11 +284,13 @@ function classify(part, profiles) {
   const rank = profiles.map((p) => ({ p, s: cos(v, space.vec(`${p.name} ${p.name} ${p.text || ""}`)) })).sort((a, b) => b.s - a.s);
   const [first, second] = rank;
   if (first && first.s >= 0.06 && first.s >= 1.5 * (second?.s || 0)) {
-    // A clear printed name that we don't have beats a guess from content
+    // "Data Network" for a subject saved as "Computer Networks": the names overlap and the content agrees
+    if (part.title && part.questions && (first.p.text || "").length > 200 && first.s >= 0.12 && nameScore(part.title, first.p.name) >= 0.4) return { subjectId: first.p.id, sure: false, reason: `The file says "${part.title}", and the questions match ${first.p.name}` };
+    // Otherwise a clear printed name that we don't have beats a guess from content
     if (part.title && part.title.length > 5) return { subjectId: null, sure: false, guessId: first.p.id, reason: `The file says "${part.title}", which isn't one of your subjects` };
     return { subjectId: first.p.id, sure: false, reason: "Guessed from the content" };
   }
   return { subjectId: null, sure: false, reason: part.title ? `The file says "${part.title}", which isn't one of your subjects` : "Couldn't tell from the text" };
 }
 
-module.exports = { splitSyllabus, splitPapers, classify, nameScore, groupPages, yearOf, examTypeOf };
+module.exports = { near, tokens, splitSyllabus, splitPapers, classify, nameScore, groupPages, yearOf, examTypeOf };

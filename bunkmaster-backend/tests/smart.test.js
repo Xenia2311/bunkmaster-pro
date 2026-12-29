@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { splitPapers, splitSyllabus, classify, nameScore, yearOf } = require("../src/prep/split");
 const { plan } = require("../src/prep/plan");
 const { analyse } = require("../src/prep/analysis");
+const { parseSyllabus } = require("../src/prep/passages");
 const DAY = 86400000, T0 = Date.UTC(2027, 0, 4);
 const topic = (id, o = {}) => ({ id, title: id, prepared: false, preparedAt: 0, readFrom: [], likelihood: "low", marksPerPaper: 7, ...o }); // 50 min
 const exam = (name, inDays, topics) => ({ subjectId: name, name, date: T0 + inDays * DAY, topics });
@@ -90,4 +91,36 @@ test("mixed deadlines: whatever can fit does fit, at any daily time", () => {
     if (m * 10 > total * 1.5) assert.equal(p.notFitting.length, 0, `${m} min a day is plenty for ${total} min of work`);
     assert.equal(p.days.flatMap((d) => d.items).length + p.notFitting.length, 60);
   }
+});
+
+// ── Layouts taken from a real scheme-and-syllabus PDF and scanned papers ──
+const head = "INSTITUTE OF TECHNOLOGY   Proposed\nFaculty: Technology\nSubject: Syllabus for Data Science";
+const table = "Module   Sr.   Topic and Details   No. of   Weightage\nNo   Hours   in %";
+test("a syllabus printed as tables: running headers are ignored and rows become units", () => {
+  const pages = [
+    { page: 1, text: `${head}\nCourse title Computer Networks\nCourse outcomes\nUnderstand how networks are built and used\n1` },
+    { page: 2, text: `${head}\n${table}\nI   1   Data communication: Networks, Topology,   10   25\nOSI model, Transmission media\nII   1   10   25\nData Link Layer: Hamming distance, CRC, Sliding window\n40   100\nTotal\nText books:\n1. Data Communication and Networking\n2` },
+    { page: 3, text: `${head}\nCourse title Drone Technology\nCourse outcomes\nUnderstand how drones are flown safely\n3` },
+    { page: 4, text: `${head}\n${table}\n1   DRONE TECHNOLOGY Drone concept - Vocabulary   10   25%\nI   Terminology- History of drone, Types of drones\n10   30%\nII   2   DRONE DESIGN\nParts of a drone - Assembling a drone\nTotal   40   100\n4` },
+  ];
+  const parts = splitSyllabus(pages, []);
+  assert.deepEqual(parts.map((p) => [p.title, p.units, p.lines[0].page, p.lines.at(-1).page]), [["Computer Networks", 2, 1, 2], ["Drone Technology", 2, 3, 4]]);
+  const units = parts.flatMap((p) => parseSyllabus(p.lines.map((l) => l.text).join("\n")));
+  assert.deepEqual(units.map((u) => u.title), ["Data communication", "Data Link Layer", "DRONE TECHNOLOGY", "DRONE DESIGN"]);
+  assert.ok(units[0].topics.includes("Topology") && units[1].topics.includes("CRC"));
+});
+test("scanned papers: a spoiled header, continuation pages, and the download stamp isn't the exam year", () => {
+  const subs = ["Computer Networks", "Internet of Things", "Artificial Intelligence"].map((name) => ({ id: name, name, text: "" }));
+  const rules = "Instruction: I) Question No. 1 is compulsory.\nII) Attempt any four from Q.2 to Q.7";
+  const pages = [
+    { page: 1, ocr: true, text: `Downloaded at: 16-12-2025 10:03\nB. TECH\nExamination: May 2023\nTuesday   Internct of   11:00\nThings (Data\n${rules}\nQ.1 Solve any Five (2 Marks each)   (10)\na) Define 1oT and list its advantages.   02)\nTA   b) Explain AMQP protocol.   (02)\nQ.2 Answer the following   (10)\na) Explain role of SDN   (05)\nb) Illustrate loT value chain.   (05)`, head: "Day & Date Semester Subject Name Time Code\nInternet of 11.00\nThings (Data" },
+    { page: 2, ocr: true, text: "Q.6 Answer the following\na) Explain smart objects   (05)\nb) Discuss FP7 projects   (05)\nQ.7 Write short notes on (Any 2)   (10)\na) Brownfield\nb) Gateway\n*** END OF PAPER ***" },
+    { page: 3, ocr: true, text: `Downloaded at: 10-12-2025\nBACHELOR OF TECHNOLOGY\nExamination: December - 2024\n${rules}\nQ.1 Answer the following.   [15]\na) What is a hub?\nb) What is a switch?\nc) What is a router?\nQ2 Answer the following\na) Explain Hamming code   (08)\nb) Explain subnetting   [071\nQ3 Answer the following\na) Explain CSMA   (08)\nb) Explain DHCP   (07)`, head: "Day & Date Semester Subject Name\nHR and Operations" },
+  ];
+  const parts = splitPapers(pages, subs);
+  assert.deepEqual(parts.map((p) => [p.lines[0].page, p.lines.at(-1).page, p.examYear, p.examType]), [[1, 2, 2023, "end"], [3, 3, 2024, null]]);
+  assert.equal(classify(parts[0], subs).subjectId, "Internet of Things"); assert.equal(classify(parts[1], subs).subjectId, null);
+  assert.deepEqual(parts[0].questions.map((q) => q.marks), [2, 2, 5, 5, 5, 5, 5, 5]);
+  assert.match(parts[0].questions[0].text, /^Define IoT/); assert.match(parts[0].questions.at(-1).text, /short note on: Gateway$/);
+  assert.deepEqual(parts[1].questions.map((q) => q.marks), [5, 5, 5, 8, 7, 8, 7]);
 });

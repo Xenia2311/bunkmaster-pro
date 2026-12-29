@@ -9,6 +9,7 @@ const { uploads } = require("../middleware/limits");
 const { detectType, mimeFor } = require("../prep/fileType");
 const { enqueue } = require("../prep/processor");
 const { analyse } = require("../prep/analysis");
+const { saveBytes, loadBytes, EMPTY } = require("../prep/store");
 const { parseSyllabus } = require("../prep/passages");
 const { cutPages } = require("../prep/cutPages");
 const { plan } = require("../prep/plan");
@@ -93,9 +94,10 @@ router.post("/documents", uploads, upload.single("file"), [
 
   if (auto) {
     const job = await prisma.combinedFile.create({
-      data: { sectionId, uploadedById: req.user.id, kind, visibility, examType: req.body.examType || null, fileName: req.file.originalname.slice(0, 200), mimeType: mimeFor(type, bytes), sizeBytes: bytes.length, bytes },
+      data: { sectionId, uploadedById: req.user.id, kind, visibility, examType: req.body.examType || null, fileName: req.file.originalname.slice(0, 200), mimeType: mimeFor(type, bytes), sizeBytes: bytes.length, bytes: EMPTY },
       select: { id: true },
     });
+    try { await saveBytes({ combinedId: job.id }, bytes); } catch (e) { await prisma.combinedFile.deleteMany({ where: { id: job.id } }); throw e; }
     enqueue(job.id, true);
     return res.status(201).json({ combined: { id: job.id } });
   }
@@ -106,23 +108,24 @@ router.post("/documents", uploads, upload.single("file"), [
       title: req.body.title || req.file.originalname.replace(/\.[^.]+$/, "").slice(0, 120),
       examYear: kind === "pyq" ? req.body.examYear : null, examType: kind === "pyq" ? req.body.examType || null : null,
       fileName: req.file.originalname.slice(0, 200), mimeType: mimeFor(type, bytes), sizeBytes: bytes.length, sha256,
-      file: { create: { bytes } },
+      file: { create: { bytes: EMPTY } },
     },
     include,
   });
+  try { await saveBytes({ documentId: doc.id }, bytes); } catch (e) { await prisma.studyDocument.deleteMany({ where: { id: doc.id } }); throw e; }
   enqueue(doc.id);
   res.status(201).json({ document: shape(req, doc) });
 }));
 
 router.get("/documents/:documentId/file", wrap(async (req, res) => {
   const doc = await findDoc(req, res); if (!doc) return;
-  const file = await prisma.studyDocumentFile.findUnique({ where: { documentId: doc.id } });
-  if (!file) return res.status(404).json({ error: "The original file is missing." });
+  const file = await loadBytes({ documentId: doc.id });
+  if (!file.length) return res.status(404).json({ error: "The original file is missing." });
   res.set({
     "Content-Type": doc.mimeType, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
     "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(doc.fileName)}`,
   });
-  res.end(Buffer.from(file.bytes));
+  res.end(file);
 }));
 
 router.patch("/documents/:documentId", [
@@ -181,7 +184,7 @@ router.post("/combined/:fileId/confirm", [
 ], wrap(async (req, res) => {
   if (invalid(req, res)) return;
   const { sectionId } = req.params;
-  const job = await prisma.combinedFile.findFirst({ where: { id: req.params.fileId, status: "review", ...mine(req) } });
+  const job = await prisma.combinedFile.findFirst({ where: { id: req.params.fileId, status: "review", ...mine(req) }, select: { id: true, kind: true, visibility: true, mimeType: true, parts: true } });
   if (!job) return res.status(404).json({ error: "That file isn't waiting to be sorted any more." });
   const byId = new Map(job.parts.map((p) => [p.id, p]));
   const subjects = await prisma.subject.findMany({ where: { sectionId } });
@@ -204,7 +207,7 @@ router.post("/combined/:fileId/confirm", [
     groups.set(key, [...(groups.get(key) || []), c]);
   }
 
-  const cut = await cutPages(Buffer.from(job.bytes), job.mimeType, [...groups.values()].map((g) => g.map((p) => [p.pageFrom, p.pageTo])));
+  const cut = await cutPages(await loadBytes({ combinedId: job.id }), job.mimeType, [...groups.values()].map((g) => g.map((p) => [p.pageFrom, p.pageTo])));
   const saved = [];
   await prisma.$transaction(async (tx) => {
     const created = new Map(subjects.map((s) => [s.name.toLowerCase(), s.id]));
@@ -228,15 +231,16 @@ router.post("/combined/:fileId/confirm", [
           sectionId, subjectId, uploadedById: req.user.id, kind: job.kind, visibility: job.visibility, title: title.slice(0, 120), status: "ready",
           examYear: job.kind === "pyq" ? first.examYear : null, examType: job.kind === "pyq" ? first.examType || null : null,
           fileName: `${title.replace(/[^\p{L}\p{N} ._-]/gu, "").slice(0, 100)}.${file.ext}`, mimeType: file.mimeType, sizeBytes: file.bytes.length, pageCount: file.pages,
-          sha256: crypto.createHash("sha256").update(file.bytes).update(first.id).digest("hex"), file: { create: { bytes: file.bytes } },
+          sha256: crypto.createHash("sha256").update(file.bytes).update(first.id).digest("hex"), file: { create: { bytes: EMPTY } },
         },
       });
+      await saveBytes({ documentId: doc.id }, file.bytes, tx);
       if (job.kind === "pyq") await tx.paperQuestion.createMany({ data: first.questions.map((q) => ({ ...q, documentId: doc.id })) });
       else await tx.studyPassage.createMany({ data: group.flatMap((p) => p.text).map((p, i) => ({ documentId: doc.id, page: Math.max(1, p.page - offset), position: i, text: p.text })) });
       saved.push({ id: doc.id, subjectId, title });
     }
     await tx.combinedFile.delete({ where: { id: job.id } });
-  }, { timeout: 60000, maxWait: 15000 });
+  }, { timeout: 120000, maxWait: 15000 });
   res.status(201).json({ saved });
 }));
 

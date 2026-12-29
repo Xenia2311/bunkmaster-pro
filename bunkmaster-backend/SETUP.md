@@ -55,7 +55,7 @@ Keep the same GitHub repo, Render service, Vercel project and Supabase database.
 4. **Update the tables**, before pushing. In `bunkmaster-backend`:
    ```bash
    npm install
-   npx prisma migrate status   # should list one pending migration: exam_prep_and_fixes
+   npx prisma migrate status   # lists what is still to be applied; the newest is files_in_chunks
    npx prisma migrate deploy
    ```
    If `status` shows anything else, stop and sort that out first. The current live app keeps working after this step.
@@ -63,7 +63,9 @@ Keep the same GitHub repo, Render service, Vercel project and Supabase database.
 
 If Supabase says port 6543 (Transaction pooler), Prisma needs `?pgbouncer=true` at the end and migrations won't run through it. The Session pooler avoids both problems.
 
-**Memory:** reading a scanned paper peaked at about 330 MB in testing, on top of the server itself. Render's Free and Starter plans have 512 MB, so scans are a tight fit there. A file that crashes the server twice is marked as failed rather than retried.
+**Memory:** reading a 34-page, 21 MB scanned bundle peaked at about 490 MB in testing for the server and its reader together. Render's Free and Starter plans have 512 MB, so it is a tight fit. Pages are saved as they are read, so if the server restarts it carries on from the last page. If a file still fails, split the PDF into two or three parts.
+
+**Speed:** the same bundle took a little over two minutes on a normal computer. A free server is many times slower, so allow up to an hour and keep the page open, because free servers sleep when nobody is using them.
 
 ## How the exam analysis works
 
@@ -100,3 +102,6 @@ TEST_API=http://localhost:4000 npm run test:api
 - No "forgot password" email yet; a rep can't reset a password either.
 - Handwritten papers and heavy maths or diagrams are not read reliably.
 - Uploads are stored in the database: 25 MB per file and 200 MB per class by default.
+
+- `PAGES_PER_RUN` (default 2) is how many scanned pages are prepared before the reader restarts with clean memory.
+- `SCAN_WIDTH` (default 1700) is the width scans are read at. Lower uses less memory but misreads more.

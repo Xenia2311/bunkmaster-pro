@@ -5,20 +5,52 @@ const path = require("path");
 const prisma = require("../utils/prisma");
 const { detectType } = require("./fileType");
 const { parsePaper } = require("./parsePaper");
+const { mendWords } = require("./mendWords");
+const { tidySyllabus } = require("./syllabusTable");
 const { toPassages } = require("./passages");
+const { saveTo } = require("./store");
 const { splitPapers, splitSyllabus, classify, groupPages } = require("./split");
 
 const TIMEOUT_MS = Number(process.env.EXTRACT_TIMEOUT_MS || 8 * 60 * 1000);
-const MEMORY_MB = Number(process.env.EXTRACT_MEMORY_MB || 384);
+const MEMORY_MB = Number(process.env.EXTRACT_MEMORY_MB || 256);
+
+// The uploaded copy would otherwise linger in the server's memory while the
+// reader needs it, and both share 512 MB on small hosts.
+require("v8").setFlagsFromString("--expose_gc");
+const freeMemory = require("vm").runInNewContext("gc");
 
 const FIRST_TRY = "Reading";
 const SECOND_TRY = "Reading, second try";
 
-function runWorker(file, type, { onPage, skip = [], maxOcr, readAll } = {}) {
+/**
+ * Read a file. Scanned PDFs are done a few pages at a time by two processes in
+ * turn (one draws the pages, one reads them), so memory never adds up.
+ */
+async function runWorker(file, type, options = {}) {
+  const dir = path.dirname(file), texts = new Map(), skip = new Set(options.skip || []);
+  let lowest = 100;
+  for (;;) {
+    const step = await runStep(file, type, dir, { ...options, skip: [...skip] });
+    if (!step.ok) return step;
+    const { waiting = [], more, read, ...result } = step.result;
+    if (waiting.length) {
+      await fs.writeFile(path.join(dir, "waiting.json"), JSON.stringify({ waiting, read, total: result.pages.length }));
+      const seen = await runStep(file, "scans", dir, options);
+      if (!seen.ok) return seen;
+      for (const p of seen.result.pages) { texts.set(p.page, p); skip.add(p.page); }
+      lowest = Math.min(lowest, seen.result.confidence);
+    }
+    if (more) continue;
+    return { ok: true, result: { ...result, pages: result.pages.map((p) => texts.get(p.page) || p), usedOcr: result.usedOcr || texts.size > 0, confidence: Math.min(lowest, result.confidence ?? 100) } };
+  }
+}
+
+function runStep(file, type, dir, { onPage, skip = [], maxOcr, readAll, headers } = {}) {
   return new Promise((resolve) => {
     const { DATABASE_URL, JWT_SECRET, AI_API_KEY, ...env } = process.env; // the worker never needs secrets
+    freeMemory();
     const child = fork(path.join(__dirname, "extractWorker.js"), [file, type], {
-      env: { ...env, SKIP_PAGES: skip.join(","), ...(readAll ? { READ_ALL_SCANS: "1" } : {}), ...(maxOcr ? { MAX_OCR_PAGES: String(maxOcr) } : {}) }, execArgv: [`--max-old-space-size=${MEMORY_MB}`], serialization: "advanced",
+      env: { MALLOC_ARENA_MAX: "2", MALLOC_TRIM_THRESHOLD_: "131072", ...env, SCAN_DIR: dir, SKIP_PAGES: skip.join(","), ...(readAll ? { READ_ALL_SCANS: "1" } : {}), ...(headers ? { READ_HEADERS: "1" } : {}), ...(maxOcr ? { MAX_OCR_PAGES: String(maxOcr) } : {}) }, execArgv: [`--max-old-space-size=${MEMORY_MB}`], serialization: "advanced",
     });
     let done = false;
     const finish = (r) => { if (!done) { done = true; clearTimeout(timer); child.kill("SIGKILL"); resolve(r); } };
@@ -26,19 +58,20 @@ function runWorker(file, type, { onPage, skip = [], maxOcr, readAll } = {}) {
     let timer;
     const wait = () => { clearTimeout(timer); timer = setTimeout(() => finish({ ok: false, error: "Reading this file took too long. Split it into smaller parts." }), TIMEOUT_MS); };
     wait();
-    let saving = Promise.resolve();
+    let saving = Promise.resolve(), answered = false;
     child.on("message", (m) => {
       if (m.progress) { wait(); if (onPage) saving = saving.then(() => onPage(m.progress)).catch(() => {}); return; }
+      answered = true; // it exits right after this, while the last page may still be saving
       saving.then(() => finish(m));
     });
     child.on("error", () => finish({ ok: false, error: "This file couldn't be read." }));
-    child.on("exit", () => finish({ ok: false, error: "This file was too heavy to read. Split it into smaller parts." }));
+    child.on("exit", () => answered || finish({ ok: false, error: "This file was too heavy to read. Split it into smaller parts." }));
   });
 }
 
 async function processDocument(id) {
-  const doc = await prisma.studyDocument.findUnique({ where: { id }, include: { file: true } });
-  if (!doc || !doc.file) return;
+  const doc = await prisma.studyDocument.findUnique({ where: { id } });
+  if (!doc) return;
 
   // If reading a file took the whole server down (out of memory), don't let it
   // do so forever: after two interrupted tries, give up on that file.
@@ -46,10 +79,8 @@ async function processDocument(id) {
   await prisma.studyDocument.update({ where: { id }, data: { statusNote: doc.statusNote === FIRST_TRY ? SECOND_TRY : FIRST_TRY } });
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bm-"));
   try {
-    const buffer = Buffer.from(doc.file.bytes);
-    const file = path.join(dir, "upload");
-    await fs.writeFile(file, buffer);
-    const out = await runWorker(file, await detectType(buffer, doc.fileName), { readAll: doc.kind === "pyq" });
+    const file = path.join(dir, "upload"), type = await saveTo({ documentId: id }, file, doc.fileName);
+    const out = await runWorker(file, type, { readAll: doc.kind === "pyq" });
     if (!out.ok) return await fail(id, out.error);
 
     // Postgres text can't hold NUL characters, which some PDFs contain
@@ -59,7 +90,7 @@ async function processDocument(id) {
 
     const questions = doc.kind === "pyq" ? parsePaper(pages) : [];
     const passages = doc.kind === "pyq" ? [] : doc.kind === "syllabus"
-      ? pages.map((p, i) => ({ page: p.page, position: i, text: p.text })) : toPassages(pages);
+      ? tidySyllabus(pages).map((p, i) => ({ page: p.page, position: i, text: p.text })) : toPassages(pages);
 
     const notes = [];
     if (doc.kind === "pyq" && !questions.length) notes.push("No questions were recognised. Open this paper and add them by hand.");
@@ -85,24 +116,23 @@ const fail = (id, statusNote) => prisma.studyDocument.updateMany({ where: { id }
 
 const TOO_HEAVY = "The server kept running out of memory on this file. Split it into smaller parts.";
 
+const JOB = { id: true, sectionId: true, uploadedById: true, kind: true, examType: true, fileName: true, status: true, attempts: true, pages: true };
 /** Read a file that covers several subjects and suggest how to split it */
 async function processCombined(id) {
-  const job = await prisma.combinedFile.findUnique({ where: { id } });
+  const job = await prisma.combinedFile.findUnique({ where: { id }, select: JOB });
   if (!job || job.status !== "processing") return;
   if (job.attempts >= 3) return failCombined(id, TOO_HEAVY);
-  await prisma.combinedFile.update({ where: { id }, data: { attempts: { increment: 1 } } });
+  await prisma.combinedFile.update({ where: { id }, data: { attempts: { increment: 1 } }, select: { id: true } });
 
   const done = new Map((job.pages || []).map((p) => [p.page, p]));
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bm-"));
   try {
-    const buffer = Buffer.from(job.bytes);
-    const file = path.join(dir, "upload");
-    await fs.writeFile(file, buffer);
-    const out = await runWorker(file, await detectType(buffer, job.fileName), {
-      readAll: true, skip: [...done.keys()], maxOcr: Number(process.env.MAX_OCR_PAGES_COMBINED || 120),
+    const file = path.join(dir, "upload"), type = await saveTo({ combinedId: id }, file, job.fileName);
+    const out = await runWorker(file, type, {
+      readAll: true, headers: job.kind === "pyq", skip: [...done.keys()], maxOcr: Number(process.env.MAX_OCR_PAGES_COMBINED || 120),
       // Slow scanned pages are saved one by one; a restart carries on from there
-      onPage: async ({ page, text, read, total }) => {
-        if (page) done.set(page, { page, text: text.replace(/\u0000/g, ""), ocr: true });
+      onPage: async ({ page, text, head, read, total }) => {
+        if (page) done.set(page, { page, text: text.replace(/\u0000/g, ""), head: (head || "").replace(/\u0000/g, ""), ocr: true });
         await prisma.combinedFile.updateMany({ where: { id }, data: { pagesRead: read, pagesTotal: total, ...(page ? { pages: [...done.values()], attempts: 0 } : {}) } });
       },
     });
@@ -113,7 +143,7 @@ async function processCombined(id) {
       return await failCombined(id, job.kind === "pyq" ? "No question papers were recognised in this file. Upload the papers one by one instead." : "No subjects were recognised in this file. Upload the syllabus for each subject instead.");
     }
     const skipped = out.result.skipped ? `${out.result.skipped} scanned page(s) beyond the limit were not read.` : null;
-    await prisma.combinedFile.update({ where: { id }, data: { status: "review", parts, pages: [], statusNote: skipped, pagesRead: pages.length, pagesTotal: pages.length } });
+    await prisma.combinedFile.update({ where: { id }, data: { status: "review", parts, pages: [], statusNote: skipped, pagesRead: pages.length, pagesTotal: pages.length }, select: { id: true } });
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -133,7 +163,7 @@ async function suggestParts(job, pages) {
     ]);
     profiles.push({ ...s, text: [...syllabus, ...notes, ...questions].map((x) => x.text).join(" ").slice(0, 40000) });
   }
-  const found = job.kind === "pyq" ? splitPapers(pages, subjects) : splitSyllabus(pages, subjects);
+  const found = job.kind === "pyq" ? splitPapers(mendWords(pages, profiles.map((p) => p.text).join(" ")), subjects) : splitSyllabus(pages, subjects);
   return found.map((p, i) => {
     const c = classify(p, profiles);
     return {
@@ -171,4 +201,4 @@ async function resumeProcessing() {
   const combined = await prisma.combinedFile.findMany({ where: { status: "processing" }, select: { id: true }, orderBy: { createdAt: "asc" } });
   combined.forEach((d) => enqueue(d.id, true));
 }
-module.exports = { enqueue, resumeProcessing };
+module.exports = { runWorker, enqueue, resumeProcessing };

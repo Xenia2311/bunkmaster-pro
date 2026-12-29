@@ -13,6 +13,8 @@ const MAX_UNZIPPED = 300 * 1024 * 1024;
 const SKIP = new Set((process.env.SKIP_PAGES || "").split(",").filter(Boolean).map(Number)); // already read before a restart
 const progress = (p) => process.send({ progress: p });
 
+const PAGES_PER_RUN = Number(process.env.PAGES_PER_RUN || 2);
+const zlib = require("zlib");
 class UserError extends Error {}
 
 /** Rebuild visual lines from positioned text, so right-hand marks stay with their question */
@@ -38,21 +40,43 @@ function itemsToLines(items) {
   });
 }
 
+// Small servers have 512 MB for everything, and pictures live outside the
+// JavaScript heap, where they wouldn't be tidied up until far too late.
+require("v8").setFlagsFromString("--expose_gc");
+const gc = require("vm").runInNewContext("gc");
+
 let ocrWorker = null;
-async function ocr(image) {
+async function ocr(clean) {
+  const { headerWithoutLines, toImage } = require("./cleanScan");
   if (!ocrWorker) {
     const { createWorker } = require("tesseract.js");
     const data = path.dirname(require.resolve("@tesseract.js-data/eng/package.json"));
-    ocrWorker = await createWorker("eng", 1, { langPath: path.join(data, "4.0.0_best_int"), gzip: true, cacheMethod: "none" });
-    await ocrWorker.setParameters({ preserve_interword_spaces: "1", tessedit_pageseg_mode: "6" });
+    ocrWorker = await createWorker("eng", 1, { langPath: path.join(data, "4.0.0_best_int"), gzip: true, cacheMethod: "none", errorHandler: () => {} });
+    await ocrWorker.setParameters({ preserve_interword_spaces: "1", tessedit_pageseg_mode: "4" });
   }
-  const { data } = await ocrWorker.recognize(image);
-  return { text: data.text, confidence: data.confidence };
+  const image = toImage(clean);
+  gc();
+  const { data } = await ocrWorker.recognize(image, { rotateAuto: true });
+  let text = data.text;
+  // Question numbers in a ruled column can come out as a separate list; reading straight across keeps them with their text
+  const loose = (t) => (t.match(/^\W{0,3}(?:q\W{0,3}\w\W*|\w\W{0,3}[a-h]\)|[a-h¢©]\W{1,2})\s*$/gim) || []).length;
+  if (loose(text) >= 4) {
+    await ocrWorker.setParameters({ tessedit_pageseg_mode: "6" });
+    const across = (await ocrWorker.recognize(image, { rotateAuto: true })).data.text;
+    await ocrWorker.setParameters({ tessedit_pageseg_mode: "4" });
+    if (loose(across) < loose(text) / 2) text = across;
+  }
+  let head = "";
+  if (process.env.READ_HEADERS) {
+    head = (await ocrWorker.recognize(toImage(headerWithoutLines(clean)), { rotateAuto: true })).data.text;
+  }
+  return { text, head, confidence: data.confidence };
 }
 
 async function readPdf(buffer) {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const { createCanvas } = require("@napi-rs/canvas");
+  const { fromPicture, cleanScan } = require("./cleanScan");
   const root = path.dirname(require.resolve("pdfjs-dist/package.json"));
   let doc;
   try {
@@ -67,7 +91,8 @@ async function readPdf(buffer) {
   if (doc.numPages > MAX_PAGES) throw new UserError(`This PDF has ${doc.numPages} pages. The limit is ${MAX_PAGES}; split it into parts.`);
 
   const pages = [], scanned = [];
-  let lowest = 100, skipped = 0;
+  const waiting = [];
+  let skipped = 0;
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const text = itemsToLines((await page.getTextContent()).items).join("\n");
@@ -77,11 +102,13 @@ async function readPdf(buffer) {
   }
   let read = doc.numPages - scanned.length;
   progress({ read, total: doc.numPages });
+  let more = false;
   for (const n of scanned) {
     if (SKIP.has(n)) { pages[n - 1].ocr = true; read++; continue; }
     // A mostly-digital book with a few picture pages doesn't need OCR for those
     if (!process.env.READ_ALL_SCANS && scanned.length < doc.numPages * 0.3 && doc.numPages > 8) break;
     if (n > scanned[Math.min(scanned.length, MAX_OCR_PAGES) - 1]) { skipped++; continue; }
+    if (waiting.length >= PAGES_PER_RUN) { more = true; break; } // a fresh process carries on, with clean memory
     const page = await doc.getPage(n);
     const base = page.getViewport({ scale: 1 });
     const viewport = page.getViewport({ scale: Math.min(3, 2200 / Math.max(base.width, base.height)) });
@@ -89,13 +116,31 @@ async function readPdf(buffer) {
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport }).promise;
-    const r = await ocr(canvas.toBuffer("image/png"));
-    pages[n - 1].text = r.text; pages[n - 1].ocr = true;
-    progress({ page: n, text: r.text, read: ++read, total: doc.numPages });
-    if (r.text.trim()) lowest = Math.min(lowest, r.confidence);
     page.cleanup();
+    const { W, H, grey } = cleanScan(fromPicture(canvas));
+    // Reading happens in a second process, once this one has let go of the PDF
+    fs.writeFileSync(path.join(process.env.SCAN_DIR, `${n}.scan`), zlib.deflateSync(grey, { level: 1 }));
+    waiting.push({ page: n, W, H });
+    gc();
+    progress({ read, total: doc.numPages });
   }
-  return { pages, usedOcr: pages.some((p) => p.ocr), confidence: lowest, skipped };
+  return { pages, usedOcr: pages.some((p) => p.ocr) || waiting.length > 0, confidence: 100, skipped, waiting, more, read };
+}
+
+/** Second step: read the prepared pictures, one page at a time */
+async function readScans() {
+  let { waiting, read, total } = JSON.parse(fs.readFileSync(path.join(process.env.SCAN_DIR, "waiting.json"), "utf8"));
+  const pages = [];
+  let lowest = 100;
+  for (const { page, W, H } of waiting) {
+    const file = path.join(process.env.SCAN_DIR, `${page}.scan`);
+    const r = await ocr({ W, H, grey: zlib.inflateSync(fs.readFileSync(file)) });
+    fs.unlinkSync(file);
+    pages.push({ page, text: r.text, head: r.head, ocr: true });
+    progress({ page, text: r.text, head: r.head, read: ++read, total });
+    if (r.text.trim()) lowest = Math.min(lowest, r.confidence);
+  }
+  return { pages, confidence: lowest };
 }
 
 async function openZip(buffer) {
@@ -109,8 +154,10 @@ async function openZip(buffer) {
 const decode = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
 async function extract(file, type) {
+  if (type === "scans") return readScans();
+  if (type === "pdf") return readPdf(fs.readFileSync(file));
   const buffer = fs.readFileSync(file);
-  if (type === "pdf") return readPdf(buffer);
+
   if (type === "text") return { pages: [{ page: 1, text: buffer.toString("utf8") }] };
   if (type === "docx") {
     await openZip(buffer);
@@ -130,14 +177,11 @@ async function extract(file, type) {
     return { pages };
   }
   if (type === "image") {
-    const { loadImage, createCanvas } = require("@napi-rs/canvas");
+    const { fromPicture, cleanScan } = require("./cleanScan");
+    const { loadImage } = require("@napi-rs/canvas");
     const img = await loadImage(buffer);
-    // Phone photos are huge, screenshots tiny: bring both to a size OCR reads well
-    const scale = Math.min(3, 2400 / Math.max(img.width, img.height));
-    const canvas = createCanvas(Math.round(img.width * scale), Math.round(img.height * scale));
-    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-    const r = await ocr(canvas.toBuffer("image/png"));
-    return { pages: [{ page: 1, text: r.text, ocr: true }], usedOcr: true, confidence: r.confidence };
+    const r = await ocr(cleanScan(fromPicture(img))); // brings huge photos and tiny screenshots to the same size
+    return { pages: [{ page: 1, text: r.text, head: r.head, ocr: true }], usedOcr: true, confidence: r.confidence };
   }
   throw new UserError("This file type isn't supported.");
 }

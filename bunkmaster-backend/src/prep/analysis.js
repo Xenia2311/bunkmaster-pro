@@ -154,6 +154,8 @@ function titleOf(text) {
   do { prev = t; t = t.replace(LEAD, "").replace(/^[\s,.:;?-]+/, ""); } while (t !== prev && t);
   t = t.split(/[.?!;:]\s|[.?!;:]$|\s+(?:with (?:a |an |the |suitable |neat |example|help|diagram)|using a suitable|in detail|in brief|also\b|and (?:explain|discuss|describe|list|state|give|write|draw)\b)/i)[0].trim();
   if (t.length < 4) t = text;
+  // "Cosine similarity for A=[1 3 6 7] and …" is the topic "Cosine similarity"
+  t = t.replace(/\s+(?:for|of|between|from)\s+(?:the\s+)?(?:points?\s+|vectors?\s+|sets?\s+)?(?:[A-Za-z]\s*=|[([{]?\d[\d.,()\s]*\s+and\b|[([{]\s*-?\d).*$/i, "") || t;
   const ws = t.split(/\s+/);
   t = ws.length > 10 ? `${ws.slice(0, 10).join(" ").replace(/[\s,]+(?:and|of|the|in|for|to|a|an|with|or|is|are)$/i, "")}…` : t;
   return t.charAt(0).toUpperCase() + t.slice(1).replace(/,$/, "");
