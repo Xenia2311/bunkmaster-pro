@@ -86,6 +86,13 @@ RATE_LIMIT_DISABLED=1 npm start            # on a throwaway database, then in an
 TEST_API=http://localhost:4000 npm run test:api
 ```
 
+## Combined files and the study plan
+
+- **Sorting:** when uploading past papers or a syllabus, choose "Several subjects: sort it for me". The file is split at each paper or course heading. The subject comes from the printed name, then the course code, then the wording. Nothing is saved until the uploader checks the result.
+- **Upload the syllabus first.** Papers with no subject printed on them are recognised by comparing them with what each subject already contains.
+- **Study plan:** worked out fresh each time from the topics left, the exam dates and the time per day. Topics come from past papers, then the syllabus, then headings in the notes.
+- `MAX_OCR_PAGES_COMBINED` (default 120) limits how many scanned pages are read in a combined file.
+
 ## Known limits
 
 - Accounts imported before this version may still use a phone number as password. Ask those students to change it.

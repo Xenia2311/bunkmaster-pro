@@ -6,6 +6,7 @@ const prisma = require("../utils/prisma");
 const { detectType } = require("./fileType");
 const { parsePaper } = require("./parsePaper");
 const { toPassages } = require("./passages");
+const { splitPapers, splitSyllabus, classify, groupPages } = require("./split");
 
 const TIMEOUT_MS = Number(process.env.EXTRACT_TIMEOUT_MS || 8 * 60 * 1000);
 const MEMORY_MB = Number(process.env.EXTRACT_MEMORY_MB || 384);
@@ -13,16 +14,23 @@ const MEMORY_MB = Number(process.env.EXTRACT_MEMORY_MB || 384);
 const FIRST_TRY = "Reading";
 const SECOND_TRY = "Reading, second try";
 
-function runWorker(file, type) {
+function runWorker(file, type, { onPage, skip = [], maxOcr, readAll } = {}) {
   return new Promise((resolve) => {
     const { DATABASE_URL, JWT_SECRET, AI_API_KEY, ...env } = process.env; // the worker never needs secrets
     const child = fork(path.join(__dirname, "extractWorker.js"), [file, type], {
-      env, execArgv: [`--max-old-space-size=${MEMORY_MB}`], serialization: "advanced",
+      env: { ...env, SKIP_PAGES: skip.join(","), ...(readAll ? { READ_ALL_SCANS: "1" } : {}), ...(maxOcr ? { MAX_OCR_PAGES: String(maxOcr) } : {}) }, execArgv: [`--max-old-space-size=${MEMORY_MB}`], serialization: "advanced",
     });
     let done = false;
     const finish = (r) => { if (!done) { done = true; clearTimeout(timer); child.kill("SIGKILL"); resolve(r); } };
-    const timer = setTimeout(() => finish({ ok: false, error: "Reading this file took too long. Split it into smaller parts." }), TIMEOUT_MS);
-    child.on("message", finish);
+    // The clock restarts with every page, so long scans are fine on slow servers
+    let timer;
+    const wait = () => { clearTimeout(timer); timer = setTimeout(() => finish({ ok: false, error: "Reading this file took too long. Split it into smaller parts." }), TIMEOUT_MS); };
+    wait();
+    let saving = Promise.resolve();
+    child.on("message", (m) => {
+      if (m.progress) { wait(); if (onPage) saving = saving.then(() => onPage(m.progress)).catch(() => {}); return; }
+      saving.then(() => finish(m));
+    });
     child.on("error", () => finish({ ok: false, error: "This file couldn't be read." }));
     child.on("exit", () => finish({ ok: false, error: "This file was too heavy to read. Split it into smaller parts." }));
   });
@@ -41,7 +49,7 @@ async function processDocument(id) {
     const buffer = Buffer.from(doc.file.bytes);
     const file = path.join(dir, "upload");
     await fs.writeFile(file, buffer);
-    const out = await runWorker(file, await detectType(buffer, doc.fileName));
+    const out = await runWorker(file, await detectType(buffer, doc.fileName), { readAll: doc.kind === "pyq" });
     if (!out.ok) return await fail(id, out.error);
 
     // Postgres text can't hold NUL characters, which some PDFs contain
@@ -75,6 +83,70 @@ async function processDocument(id) {
 
 const fail = (id, statusNote) => prisma.studyDocument.updateMany({ where: { id }, data: { status: "failed", statusNote } });
 
+const TOO_HEAVY = "The server kept running out of memory on this file. Split it into smaller parts.";
+
+/** Read a file that covers several subjects and suggest how to split it */
+async function processCombined(id) {
+  const job = await prisma.combinedFile.findUnique({ where: { id } });
+  if (!job || job.status !== "processing") return;
+  if (job.attempts >= 3) return failCombined(id, TOO_HEAVY);
+  await prisma.combinedFile.update({ where: { id }, data: { attempts: { increment: 1 } } });
+
+  const done = new Map((job.pages || []).map((p) => [p.page, p]));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bm-"));
+  try {
+    const buffer = Buffer.from(job.bytes);
+    const file = path.join(dir, "upload");
+    await fs.writeFile(file, buffer);
+    const out = await runWorker(file, await detectType(buffer, job.fileName), {
+      readAll: true, skip: [...done.keys()], maxOcr: Number(process.env.MAX_OCR_PAGES_COMBINED || 120),
+      // Slow scanned pages are saved one by one; a restart carries on from there
+      onPage: async ({ page, text, read, total }) => {
+        if (page) done.set(page, { page, text: text.replace(/\u0000/g, ""), ocr: true });
+        await prisma.combinedFile.updateMany({ where: { id }, data: { pagesRead: read, pagesTotal: total, ...(page ? { pages: [...done.values()], attempts: 0 } : {}) } });
+      },
+    });
+    if (!out.ok) return await failCombined(id, out.error);
+    const pages = out.result.pages.map((p) => (done.has(p.page) ? done.get(p.page) : { page: p.page, text: p.text.replace(/\u0000/g, "") }));
+    const parts = await suggestParts(job, pages);
+    if (!parts.length) {
+      return await failCombined(id, job.kind === "pyq" ? "No question papers were recognised in this file. Upload the papers one by one instead." : "No subjects were recognised in this file. Upload the syllabus for each subject instead.");
+    }
+    const skipped = out.result.skipped ? `${out.result.skipped} scanned page(s) beyond the limit were not read.` : null;
+    await prisma.combinedFile.update({ where: { id }, data: { status: "review", parts, pages: [], statusNote: skipped, pagesRead: pages.length, pagesTotal: pages.length } });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+const failCombined = (id, statusNote) => prisma.combinedFile.updateMany({ where: { id }, data: { status: "failed", statusNote, pages: [] } });
+
+async function suggestParts(job, pages) {
+  const subjects = await prisma.subject.findMany({ where: { sectionId: job.sectionId }, select: { id: true, name: true }, orderBy: { createdAt: "asc" } });
+  // What each subject's shared files (and the uploader's own) already talk about
+  const profiles = [];
+  for (const s of subjects) {
+    const seen = { subjectId: s.id, OR: [{ visibility: "section" }, { uploadedById: job.uploadedById }] };
+    const [syllabus, notes, questions] = await Promise.all([
+      prisma.studyPassage.findMany({ where: { document: { ...seen, kind: "syllabus" } }, take: 10, select: { text: true } }),
+      prisma.studyPassage.findMany({ where: { document: { ...seen, kind: { in: ["notes", "book"] } } }, take: 60, select: { text: true } }),
+      prisma.paperQuestion.findMany({ where: { document: seen }, take: 80, select: { text: true } }),
+    ]);
+    profiles.push({ ...s, text: [...syllabus, ...notes, ...questions].map((x) => x.text).join(" ").slice(0, 40000) });
+  }
+  const found = job.kind === "pyq" ? splitPapers(pages, subjects) : splitSyllabus(pages, subjects);
+  return found.map((p, i) => {
+    const c = classify(p, profiles);
+    return {
+      id: `p${i + 1}`, title: p.title, code: p.code, subjectId: c.subjectId, sure: c.sure, reason: c.reason, guessId: c.guessId || null,
+      pageFrom: p.lines[0].page, pageTo: p.lines[p.lines.length - 1].page,
+      examYear: p.examYear || null, examType: p.examType || job.examType || null,
+      count: job.kind === "pyq" ? p.questions.length : p.units,
+      preview: (job.kind === "pyq" ? p.questions.slice(0, 3).map((q) => q.text) : p.lines.slice(1, 5).map((l) => l.text)).map((t) => t.slice(0, 160)),
+      ...(job.kind === "pyq" ? { questions: p.questions } : { text: groupPages(p.lines) }),
+    };
+  });
+}
+
 // One file at a time keeps memory predictable on small servers
 const queue = [];
 let busy = false;
@@ -82,19 +154,21 @@ async function drain() {
   if (busy) return;
   busy = true;
   while (queue.length) {
-    const id = queue.shift();
-    try { await processDocument(id); } catch (err) {
+    const { id, combined } = queue.shift();
+    try { await (combined ? processCombined(id) : processDocument(id)); } catch (err) {
       console.error("Processing failed for document", id, err);
-      await fail(id, "Something went wrong while reading this file. Try uploading it again.").catch(() => {});
+      await (combined ? failCombined : fail)(id, "Something went wrong while reading this file. Try uploading it again.").catch(() => {});
     }
   }
   busy = false;
 }
-function enqueue(id) { queue.push(id); drain(); }
+function enqueue(id, combined = false) { queue.push({ id, combined }); drain(); }
 
 /** After a restart, pick up files that were still being read */
 async function resumeProcessing() {
   const docs = await prisma.studyDocument.findMany({ where: { status: "processing" }, select: { id: true }, orderBy: { createdAt: "asc" } });
   docs.forEach((d) => enqueue(d.id));
+  const combined = await prisma.combinedFile.findMany({ where: { status: "processing" }, select: { id: true }, orderBy: { createdAt: "asc" } });
+  combined.forEach((d) => enqueue(d.id, true));
 }
 module.exports = { enqueue, resumeProcessing };

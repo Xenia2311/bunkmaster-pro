@@ -10,6 +10,9 @@ const MAX_PAGES = Number(process.env.MAX_PAGES || 1200);
 const MAX_OCR_PAGES = Number(process.env.MAX_OCR_PAGES || 25);
 const MAX_UNZIPPED = 300 * 1024 * 1024;
 
+const SKIP = new Set((process.env.SKIP_PAGES || "").split(",").filter(Boolean).map(Number)); // already read before a restart
+const progress = (p) => process.send({ progress: p });
+
 class UserError extends Error {}
 
 /** Rebuild visual lines from positioned text, so right-hand marks stay with their question */
@@ -72,9 +75,12 @@ async function readPdf(buffer) {
     if (text.replace(/\s/g, "").length < 25) scanned.push(n);
     page.cleanup();
   }
+  let read = doc.numPages - scanned.length;
+  progress({ read, total: doc.numPages });
   for (const n of scanned) {
+    if (SKIP.has(n)) { pages[n - 1].ocr = true; read++; continue; }
     // A mostly-digital book with a few picture pages doesn't need OCR for those
-    if (scanned.length < doc.numPages * 0.3 && doc.numPages > 8) break;
+    if (!process.env.READ_ALL_SCANS && scanned.length < doc.numPages * 0.3 && doc.numPages > 8) break;
     if (n > scanned[Math.min(scanned.length, MAX_OCR_PAGES) - 1]) { skipped++; continue; }
     const page = await doc.getPage(n);
     const base = page.getViewport({ scale: 1 });
@@ -85,6 +91,7 @@ async function readPdf(buffer) {
     await page.render({ canvasContext: ctx, viewport }).promise;
     const r = await ocr(canvas.toBuffer("image/png"));
     pages[n - 1].text = r.text; pages[n - 1].ocr = true;
+    progress({ page: n, text: r.text, read: ++read, total: doc.numPages });
     if (r.text.trim()) lowest = Math.min(lowest, r.confidence);
     page.cleanup();
   }

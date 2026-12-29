@@ -12,7 +12,7 @@
     "prisma:migrate": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "seed": "node prisma/seed.js",
-    "test": "node --test tests/unit.test.js",
+    "test": "node --test tests/unit.test.js tests/smart.test.js",
     "test:api": "node --test tests/attendance.test.js tests/prep.test.js"
   },
   "dependencies": {
@@ -30,6 +30,7 @@
     "jszip": "^3.10.2",
     "mammoth": "^1.13.1",
     "multer": "^2.5.0",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "prisma": "^5.22.0",
     "tesseract.js": "^5.1.1"

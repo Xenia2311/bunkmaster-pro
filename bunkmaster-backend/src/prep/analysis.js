@@ -13,7 +13,13 @@ suitable example examples neat diagram diagrams labelled help using use used fol
 type concept concepts meaning mean means suppose given consider let assume advantages disadvantages importance important need any two three four five
 one six level levels technique techniques method methods respect context working work works along clearly appropriate`.split(/\s+/));
 
+const stems = new Map(); // the same few thousand words come up again and again
 function stem(w) {
+  let s = stems.get(w);
+  if (s === undefined) { if (stems.size > 50000) stems.clear(); stems.set(w, (s = stemWord(w))); }
+  return s;
+}
+function stemWord(w) {
   if (w.length <= 3) return w;
   const rules = [["isations", "ize"], ["izations", "ize"], ["isation", "ize"], ["ization", "ize"], ["ational", "ate"], ["ations", "ate"], ["ation", "ate"],
     ["encies", "ent"], ["ences", "ent"], ["ence", "ent"], ["ency", "ent"], ["ising", "ize"], ["izing", "ize"], ["ised", "ize"], ["ized", "ize"], ["ies", "y"]];
@@ -55,12 +61,20 @@ class Space {
     const initials = subject.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(and|of|the|for|to|in)$/i.test(w)).map((w) => w[0].toLowerCase()).join("");
     this.skip = new Set([...own, initials, ...(own.includes("database") || own.includes("dbms") ? ["dbms", "database", "system"] : [])].map(stem));
     this.df = new Map(); this.n = 0;
+    this.memo = new Map();
     for (const t of texts) {
       this.n++;
       for (const f of new Set(this.features(t))) this.df.set(f, (this.df.get(f) || 0) + 1);
     }
   }
   features(text) {
+    const known = this.memo.get(text);
+    if (known) { this.memo.delete(text); return known; } // counted once, then used once more by vec()
+    const out = this.read(text);
+    if (this.memo.size < 8000) this.memo.set(text, out);
+    return out;
+  }
+  read(text) {
     const ws = words(text).flatMap((w) => (this.acr.has(w) ? words(this.acr.get(w)) : [w])).map(stem).filter((w) => !this.skip.has(w));
     const out = [...ws];
     for (let i = 0; i < ws.length - 1; i++) out.push(`${ws[i]}_${ws[i + 1]}`);
@@ -205,7 +219,47 @@ function backtest(papers, corpus, subject, topN = 10) {
   return { runs, covered: avg("covered"), random: avg("random"), topN };
 }
 
-function analyse({ subject = "", papers, passages, syllabus, prepared = new Set() }) {
+/**
+ * Topics to study that no past question covers: from the syllabus if there is
+ * one, otherwise from the headings in the notes. This is what makes a plan
+ * possible when a subject has no past papers.
+ */
+function otherTopics({ space, units, asked, passageVecs, hasPapers, preparedKeys }) {
+  const make = (source, title, unit, readFrom) => {
+    const key = `${source}:${words(title).map(stem).sort().join(" ") || title.toLowerCase()}`;
+    return { id: key, title: title.charAt(0).toUpperCase() + title.slice(1), source, unit, readFrom, likelihood: "unasked", prepared: preparedKeys.has(key), preparedAt: preparedKeys.get(key) || 0, questions: [], papersCount: 0, marksPerPaper: null };
+  };
+  const show = (p) => ({ documentId: p.documentId, title: p.title, kind: p.kind, page: p.page, snippet: p.text.slice(0, 260) });
+  const out = new Map();
+  const add = (t) => { if (!out.has(t.id)) out.set(t.id, t); };
+
+  if (units.length) {
+    for (const u of units) for (const name of u.topics) {
+      const v = space.vec(name);
+      if (!v.size) continue;
+      const covered = asked.some((q) => { let s = 0; for (const [f, w] of v) if (!f.includes("_") && q.vec.has(f)) s += w * w; return s >= 0.35; });
+      if (covered) continue;
+      const found = passageVecs.map((p) => ({ p, s: cos(v, p.vec) })).filter((x) => x.s >= 0.12).sort((a, b) => b.s - a.s).slice(0, 3);
+      add(make("syllabus", name, u.name, found.map((x) => show(x.p))));
+    }
+    return [...out.values()].slice(0, 200);
+  }
+  if (hasPapers) return [];
+  let last = null;
+  for (const p of passageVecs) {
+    // Files read by an older version have no headings: fall back to the page's opening words
+    const title = p.heading || `${p.text.split(/\s+/).slice(0, 6).join(" ").replace(/[,.:;]+$/, "")}…`;
+    if (title === last) continue;
+    last = title;
+    add(make("notes", title, null, [show(p)]));
+  }
+  // A long book has hundreds of headings; take an even spread
+  const all = [...out.values()], max = 60;
+  return all.length <= max ? all : all.filter((_, i) => Math.floor((i * max) / all.length) !== Math.floor(((i - 1) * max) / all.length));
+}
+
+function analyse({ subject = "", papers, passages, syllabus, prepared = new Map(), preparedKeys = new Map() }) {
+  if (prepared instanceof Set) prepared = new Map([...prepared].map((id) => [id, 0]));
   papers = papers.filter((p) => p.questions.length)
     .sort((a, b) => paperKey(b) - paperKey(a) || new Date(b.createdAt) - new Date(a.createdAt));
   const corpus = passages.slice(0, 3000).map((p) => p.text);
@@ -228,16 +282,15 @@ function analyse({ subject = "", papers, passages, syllabus, prepared = new Set(
       id: t.central.id, title: t.title, likelihood: likelihood(t, papers.length), papersCount: t.papersCount,
       inLatest: t.lastSeenAge === 0, score: Math.round(t.score * 100) / 100,
       marksPerPaper: t.marksPerPaper === null ? null : Math.round(t.marksPerPaper * 10) / 10,
-      unit: unit ? unit.name : null, questions, prepared: questions.every((q) => q.prepared),
+      unit: unit ? unit.name : null, questions, source: "papers", questionIds: questions.map((q) => q.id), prepared: questions.every((q) => q.prepared),
+      preparedAt: Math.max(0, ...questions.map((q) => prepared.get(q.id) || 0)),
       readFrom: found.map(({ p }) => ({ documentId: p.documentId, title: p.title, kind: p.kind, page: p.page, snippet: p.text.slice(0, 260) })),
     };
   });
 
   const asked = topics.flatMap((t) => t.questions);
-  const neverAsked = units.flatMap((u) => u.topics.filter((name) => {
-    const v = space.vec(name);
-    return v.size && !asked.some((q) => { let s = 0; for (const [f, w] of v) if (!f.includes("_") && q.vec.has(f)) s += w * w; return s >= 0.35; });
-  }).map((name) => ({ unit: u.name, name })));
+  const others = otherTopics({ space, units, asked, passageVecs, hasPapers: papers.length > 0, preparedKeys });
+  const neverAsked = papers.length ? others.map((t) => ({ unit: t.unit, name: t.title })) : [];
 
   const totals = papers.map((p) => p.questions.reduce((s, q) => s + (q.marks || 0), 0));
   const markCounts = new Map();
@@ -248,6 +301,8 @@ function analyse({ subject = "", papers, passages, syllabus, prepared = new Set(
     papers: papers.map((p, i) => ({ id: p.id, title: p.title, examYear: p.examYear, examType: p.examType, questions: p.questions.length, marksFound: totals[i] })),
     enoughPapers: papers.length >= 3,
     topics: out,
+    otherTopics: others,
+    basis: papers.length ? "papers" : units.length ? "syllabus" : passages.length ? "notes" : null,
     pattern: {
       questionsPerPaper: papers.length ? Math.round(papers.reduce((s, p) => s + p.questions.length, 0) / papers.length) : 0,
       marks: [...markCounts].map(([marks, count]) => ({ marks, perPaper: Math.round((count / papers.length) * 10) / 10 })).sort((a, b) => a.marks - b.marks),
@@ -256,7 +311,7 @@ function analyse({ subject = "", papers, passages, syllabus, prepared = new Set(
     units: units.map((u) => ({ name: u.name, title: u.title, questions: u.questions, share: unitMarks ? Math.round((u.marks / unitMarks) * 100) : null })),
     neverAsked: neverAsked.slice(0, 40),
     noNotes: passages.length ? out.filter((t) => !t.readFrom.length).map((t) => t.id) : [],
-    backtest: backtest(papers, corpus, subject),
+    backtest: backtest(papers, corpus.slice(0, 600), subject),
   };
 }
 

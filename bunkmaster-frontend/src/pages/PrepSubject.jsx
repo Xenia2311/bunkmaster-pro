@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { deleteDocument, downloadDocument, getAnalysis, getGuide, listDocuments, setPrepared } from "../api/prep";
+import { deleteDocument, downloadDocument, getAnalysis, getGuide, listDocuments, setTopicPrepared, updateDocument } from "../api/prep";
 import UploadForm from "../components/UploadForm";
-import { formatFriendlyDate, shiftDate, todayISO } from "../utils/dates";
-import { practicePaper, studyPlan } from "../utils/study";
+import PlanView from "../components/PlanView";
+import { listSubjects } from "../api/subjects";
+import { practicePaper } from "../utils/study";
 import "./Prep.css";
 
 const TABS = [["topics", "What to study"], ["plan", "Study plan"], ["practice", "Practice paper"], ["syllabus", "Syllabus"], ["files", "Files"]];
@@ -13,6 +14,7 @@ const GROUPS = [
   ["medium", "Comes up now and then", "Asked more than once."],
   ["low", "Asked once", "Could return, but there's no pattern yet."],
   ["unknown", "Asked so far", "Add at least 3 papers to see which topics repeat."],
+  ["unasked", "Not asked yet", "In the syllabus, but not in the papers you've uploaded."],
 ];
 const EXAMS = { end: "End semester", mid: "Mid semester", class: "Class test" };
 
@@ -24,6 +26,7 @@ export default function PrepSubject() {
   const exam = params.get("exam") || "";
   const [data, setData] = useState(null);
   const [docs, setDocs] = useState([]);
+  const [subjects, setSubjects] = useState([]);
   const [limits, setLimits] = useState({ maxUploadMb: 25 });
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(null);
@@ -35,6 +38,8 @@ export default function PrepSubject() {
     } catch (err) { setError(err.message); }
   }, [activeSectionId, subjectId, exam]);
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => { listSubjects(activeSectionId).then((r) => setSubjects(r.subjects)).catch(() => {}); }, [activeSectionId]);
 
   // Check again while files are being read
   const reading = docs.filter((d) => d.status === "processing").length;
@@ -48,15 +53,17 @@ export default function PrepSubject() {
 
   async function toggle(topic) {
     const next = !topic.prepared;
-    const apply = (v) => setData((d) => ({ ...d, topics: d.topics.map((t) => (t.id === topic.id ? { ...t, prepared: v } : t)) }));
+    const swap = (list, v) => list.map((t) => (t.id === topic.id ? { ...t, prepared: v } : t));
+    const apply = (v) => setData((d) => ({ ...d, topics: swap(d.topics, v), otherTopics: swap(d.otherTopics, v) }));
     apply(next);
-    try { await setPrepared(activeSectionId, topic.questions.map((q) => q.id), next); } catch (err) { apply(!next); setError(err.message); }
+    try { await setTopicPrepared(activeSectionId, subjectId, topic, next); } catch (err) { apply(!next); setError(err.message); }
   }
 
   if (!data) return <div className="app-shell">{error ? <><div className="error-banner">{error}</div><Link to="/prep">Back to all subjects</Link></> : <p>Reading your papers…</p>}</div>;
 
   const types = [...new Set(docs.filter((d) => d.kind === "pyq" && d.examType).map((d) => d.examType))];
   const hasPapers = data.papers.length > 0;
+  const hasTopics = data.topics.length + data.otherTopics.length > 0;
 
   return (
     <div className="app-shell">
@@ -81,16 +88,17 @@ export default function PrepSubject() {
         {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => go("tab", id === "topics" ? "" : id)}>{label}{id === "files" ? ` (${docs.length})` : ""}</button>)}
       </div>
 
-      {tab === "files" ? <Files docs={docs} sectionId={activeSectionId} onChange={load} onError={setError} />
+      {tab === "files" ? <Files docs={docs} subjects={subjects} sectionId={activeSectionId} onChange={load} onError={setError} />
+        : tab === "plan" && hasTopics && subjects.length > 0 ? <><PlanView sectionId={activeSectionId} subjects={subjects} only={subjectId} onChange={load} /><p><Link to="/prep/plan">Plan for all subjects</Link></p></>
+        : tab === "topics" && hasTopics ? <Topics data={data} sectionId={activeSectionId} onToggle={toggle} />
+        : tab === "syllabus" && data.hasSyllabus ? <Syllabus data={data} />
         : !hasPapers ? (
           <div className="empty">
-            <h2>{exam ? "No papers for this exam yet" : "Start with past papers"}</h2>
-            <p>Upload at least 3 question papers from earlier years. Photos and scans are fine. Then add notes and the syllabus to see where to read each topic.</p>
-            <button className="btn btn--primary" onClick={() => setUploading(true)}>Upload papers</button>
+            <h2>{hasTopics ? "This needs past papers" : exam ? "No papers for this exam yet" : "Upload something to start"}</h2>
+            <p>{hasTopics ? "Practice papers are built from real past questions. Your topics and study plan work without them." : "Past papers show what gets asked, and 3 or more work best. With only a syllabus or notes you still get topics and a study plan."}</p>
+            <button className="btn btn--primary" onClick={() => setUploading(true)}>Upload a file</button>
           </div>
-        ) : tab === "topics" ? <Topics data={data} sectionId={activeSectionId} onToggle={toggle} />
-          : tab === "plan" ? <Plan data={data} onToggle={toggle} />
-            : tab === "practice" ? <Practice data={data} />
+        ) : tab === "practice" ? <Practice data={data} />
               : <Syllabus data={data} />}
     </div>
   );
@@ -117,21 +125,25 @@ function Evidence({ data }) {
 function Topics({ data, sectionId, onToggle }) {
   const [open, setOpen] = useState(null);
   const [hideDone, setHideDone] = useState(false);
-  const done = data.topics.filter((t) => t.prepared).length;
+  const all = [...data.topics, ...data.otherTopics];
+  const done = all.filter((t) => t.prepared).length;
+  const noPapers = data.papers.length === 0;
   const papers = [...data.papers].reverse();
   return (
     <>
-      <Evidence data={data} />
+      {noPapers ? (
+        <section className="evidence"><p>These topics come from your <strong>{data.basis === "syllabus" ? "syllabus" : "notes"}</strong>, because there are no past papers for this subject yet. They're what you need to cover, not a prediction of what will be asked.</p></section>
+      ) : <Evidence data={data} />}
       <div className="prep-bar">
-        <span><strong>{done} of {data.topics.length}</strong> topics prepared</span>
+        <span><strong>{done} of {all.length}</strong> topics prepared</span>
         <label className="check"><input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />Hide prepared</label>
       </div>
       {GROUPS.map(([level, title, sub]) => {
-        const list = data.topics.filter((t) => t.likelihood === level && !(hideDone && t.prepared));
+        const list = all.filter((t) => t.likelihood === level && !(hideDone && t.prepared));
         if (!list.length) return null;
         return (
           <section key={level} className="topic-group">
-            <h2>{title}</h2><p>{sub}</p>
+            <h2>{noPapers ? "Topics to cover" : title}</h2><p>{noPapers ? (data.basis === "syllabus" ? "In syllabus order." : "In the order of your notes.") : sub}</p>
             <ol className="paper-sheet">
               {list.map((t) => (
                 <li key={t.id} className={`topic ${t.prepared ? "topic--done" : ""}`}>
@@ -139,9 +151,9 @@ function Topics({ data, sectionId, onToggle }) {
                   <button className="topic__main" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)}>
                     <span className="topic__title">{level === "high" ? <mark>{t.title}</mark> : t.title}</span>
                     <span className="topic__meta">
-                      <span className="years" role="img" aria-label={`Asked in ${t.papersCount} of ${papers.length} papers`}>
+                      {papers.length > 0 && t.likelihood !== "unasked" && <span className="years" role="img" aria-label={`Asked in ${t.papersCount} of ${papers.length} papers`}>
                         {papers.map((p) => <i key={p.id} className={t.questions.some((q) => q.paper.id === p.id) ? "on" : ""} title={p.title}>{p.examYear ? `'${String(p.examYear).slice(2)}` : "?"}</i>)}
-                      </span>
+                      </span>}
                       {t.unit && <span>{t.unit}</span>}
                     </span>
                   </button>
@@ -167,17 +179,19 @@ function TopicDetail({ topic, data, sectionId }) {
   }
   return (
     <div className="topic__detail">
-      <h3>How it was asked</h3>
-      <ul className="asked">
-        {topic.questions.map((q) => <li key={q.id}><span>{q.text}</span><em>{q.paper.examYear || q.paper.title}{q.marks ? `, ${q.marks} marks` : ""}</em></li>)}
-      </ul>
+      {topic.questions.length > 0 && <>
+        <h3>How it was asked</h3>
+        <ul className="asked">
+          {topic.questions.map((q) => <li key={q.id}><span>{q.text}</span><em>{q.paper.examYear || q.paper.title}{q.marks ? `, ${q.marks} marks` : ""}</em></li>)}
+        </ul>
+      </>}
       <h3>Where to read</h3>
       {topic.readFrom.length ? (
         <ul className="sources">
           {topic.readFrom.map((r, i) => <li key={i}><strong>{r.title}, page {r.page}</strong><p>{r.snippet}…</p></li>)}
         </ul>
       ) : <p>{data.sourceCount ? "Nothing in your notes or books matches this topic. That's a gap to fill." : "Upload notes or a book to see the pages that cover this."}</p>}
-      {data.aiEnabled && !guide && <button className="btn btn--ghost btn--sm" onClick={outline} disabled={busy}>{busy ? "Writing an outline…" : "Outline an answer with AI"}</button>}
+      {data.aiEnabled && topic.questions.length > 0 && !guide && <button className="btn btn--ghost btn--sm" onClick={outline} disabled={busy}>{busy ? "Writing an outline…" : "Outline an answer with AI"}</button>}
       {error && <p className="text-signal">{error}</p>}
       {guide && (
         <div className="guide">
@@ -190,37 +204,6 @@ function TopicDetail({ topic, data, sectionId }) {
         </div>
       )}
     </div>
-  );
-}
-
-function Plan({ data, onToggle }) {
-  const key = `bunkmaster_exam_${data.subject.id}`;
-  const [date, setDate] = useState(() => { try { const d = localStorage.getItem(key); return d && d > todayISO() ? d : ""; } catch { return ""; } });
-  const plan = useMemo(() => (date ? studyPlan(data.topics, date) : []), [data.topics, date]);
-  const left = data.topics.filter((t) => !t.prepared).length;
-  function pick(v) { setDate(v); try { localStorage.setItem(key, v); } catch { /* fine */ } }
-  return (
-    <>
-      <div className="field plan-date"><label htmlFor="exam-date">When is the exam?</label>
-        <input id="exam-date" type="date" value={date} min={shiftDate(todayISO(), 1)} onChange={(e) => pick(e.target.value)} /></div>
-      {!date ? <p>Pick the date and your unprepared topics are spread over the days left, most valuable first.</p> : left === 0 ? (
-        <div className="empty"><h2>Every topic is ticked off</h2><p>Use the days left for practice papers.</p></div>
-      ) : (
-        <ol className="plan">
-          {plan.filter((d) => d.topics.length || d.revise).map((d) => (
-            <li key={d.date} className={d.date === todayISO() ? "is-today" : ""}>
-              <strong>{d.date === todayISO() ? "Today" : formatFriendlyDate(d.date)}</strong>
-              {d.revise ? <p>Revise, and write one practice paper against the clock.</p> : (
-                <ul>{d.topics.map((t) => (
-                  <li key={t.id}><label className="check"><input type="checkbox" checked={t.prepared} onChange={() => onToggle(t)} />{t.title}</label>
-                    {t.readFrom[0] && <span>{t.readFrom[0].title}, page {t.readFrom[0].page}</span>}</li>
-                ))}</ul>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
-    </>
   );
 }
 
@@ -250,6 +233,7 @@ function Practice({ data }) {
 function Syllabus({ data }) {
   if (!data.hasSyllabus) return <div className="empty"><h2>No syllabus yet</h2><p>Upload it to see how marks split across units, and which topics have never been asked.</p></div>;
   if (!data.units.length) return <div className="empty"><h2>Units weren't recognised</h2><p>The syllabus needs headings like "Unit 1" or "Module 2". Try a text or Word version.</p></div>;
+  if (!data.papers.length) return <ul className="never syllabus-units">{data.units.map((u) => <li key={u.name}><strong>{u.name}</strong><span>{u.title}</span></li>)}</ul>;
   const max = Math.max(...data.units.map((u) => u.share || 0), 1);
   return (
     <>
@@ -272,7 +256,7 @@ function Syllabus({ data }) {
 }
 
 const KIND = { pyq: "Past papers", notes: "Notes", book: "Reference books", syllabus: "Syllabus" };
-function Files({ docs, sectionId, onChange, onError }) {
+function Files({ docs, subjects, sectionId, onChange, onError }) {
   async function act(fn) { try { await fn(); } catch (err) { onError(err.message); } }
   if (!docs.length) return <div className="empty"><h2>No files yet</h2><p>Past papers, notes, books and the syllabus for this subject will be listed here.</p></div>;
   return Object.entries(KIND).map(([kind, label]) => {
@@ -290,6 +274,11 @@ function Files({ docs, sectionId, onChange, onError }) {
             <div className="row">
               {kind === "pyq" && d.status === "ready" && <Link className="btn btn--ghost btn--sm" to={`/prep/paper/${d.id}`}>{d.canEdit ? "Check questions" : "See questions"}</Link>}
               <button className="btn btn--ghost btn--sm" onClick={() => act(() => downloadDocument(sectionId, d))}>Download</button>
+              {d.canEdit && subjects.length > 1 && (
+                <select className="input move" value="" aria-label={`Move ${d.title} to another subject`} onChange={(e) => act(async () => { await updateDocument(sectionId, d.id, { subjectId: e.target.value }); await onChange(); })}>
+                  <option value="">Move to…</option>{subjects.filter((s) => s.id !== d.subjectId).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              )}
               {d.canEdit && <button className="btn btn--link" onClick={() => window.confirm(`Delete "${d.title}"? This can't be undone.`) && act(async () => { await deleteDocument(sectionId, d.id); await onChange(); })}>Delete</button>}
             </div>
           </li>

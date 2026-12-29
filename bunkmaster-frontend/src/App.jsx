@@ -19,6 +19,8 @@ import ChangePassword from "./pages/ChangePassword";
 import Prep from "./pages/Prep";
 import PrepSubject from "./pages/PrepSubject";
 import PrepPaper from "./pages/PrepPaper";
+import PrepPlan from "./pages/PrepPlan";
+import PrepSort from "./pages/PrepSort";
 
 export default function App() {
   const { user } = useAuth();
@@ -42,6 +44,8 @@ export default function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/today" element={<Today />} />
             <Route path="/prep" element={<Prep />} />
+            <Route path="/prep/plan" element={<PrepPlan />} />
+            <Route path="/prep/sort/:fileId" element={<PrepSort />} />
             <Route path="/prep/paper/:documentId" element={<PrepPaper />} />
             <Route path="/prep/:subjectId" element={<PrepSubject />} />
             <Route path="/timetable" element={<Timetable />} />

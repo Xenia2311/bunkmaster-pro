@@ -27,8 +27,12 @@ export default function UploadForm({ sectionId, subjects, subjectId: fixed, limi
       message: file.size > limits.maxUploadMb * 1024 * 1024 ? `Over the ${limits.maxUploadMb} MB limit` : "",
     }))]);
   }
+  const canSort = !fixed && ["pyq", "syllabus"].includes(kind);
+  const auto = subjectId === "auto";
   const patch = (i, p) => setItems((prev) => prev.map((x, j) => (j === i ? { ...x, ...p } : x)));
-  function chooseKind(id) { setKind(id); setVisibility(id === "book" ? "private" : "section"); }
+  function chooseKind(id) {
+    if (subjectId === "auto" && !["pyq", "syllabus"].includes(id)) setSubjectId("");
+    setKind(id); setVisibility(id === "book" ? "private" : "section"); }
 
   async function submit(e) {
     e.preventDefault();
@@ -44,7 +48,7 @@ export default function UploadForm({ sectionId, subjects, subjectId: fixed, limi
       patch(i, { state: "sending", message: "Uploading…" });
       const onProgress = (n) => patch(i, { message: n < 100 ? `Uploading ${n}%` : "Saving on the server…" });
       try {
-        await uploadDocument(sectionId, { subjectId, kind, visibility, examYear: kind === "pyq" ? it.year : "", examType: kind === "pyq" ? examType : "", file: it.file }, onProgress);
+        await uploadDocument(sectionId, { subjectId, kind, visibility, examYear: kind === "pyq" && !auto ? it.year : "", examType: kind === "pyq" && !auto ? examType : "", file: it.file }, onProgress);
         patch(i, { state: "done", message: "Uploaded" });
       } catch (err) { failed = true; patch(i, { state: "error", message: err.message }); }
     }
@@ -53,7 +57,7 @@ export default function UploadForm({ sectionId, subjects, subjectId: fixed, limi
     if (!failed) onClose();
   }
   const waiting = items.filter((i) => i.state !== "done");
-  const noYear = kind === "pyq" ? items.findIndex((i) => i.state !== "done" && !i.year) : -1;
+  const noYear = kind === "pyq" && !auto ? items.findIndex((i) => i.state !== "done" && !i.year) : -1;
   const missing = !subjectId ? { id: "up-sub", text: "Choose a subject first." }
     : !waiting.length ? { id: "up-file", text: "Choose a file first." }
       : noYear >= 0 ? { id: `up-year-${noYear}`, text: `Type the year of the exam next to "${items[noYear].file.name}".` } : null;
@@ -75,10 +79,11 @@ export default function UploadForm({ sectionId, subjects, subjectId: fixed, limi
           <div className="field"><label htmlFor="up-sub">Subject</label>
             <select id="up-sub" value={subjectId} onChange={(e) => setSubjectId(e.target.value)} required>
               <option value="">Choose a subject</option>
+              {canSort && <option value="auto">Several subjects: sort it for me</option>}
               {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select></div>
         )}
-        {kind === "pyq" && (
+        {kind === "pyq" && !auto && (
           <div className="field"><label htmlFor="up-type">Exam</label>
             <select id="up-type" value={examType} onChange={(e) => setExamType(e.target.value)}>
               <option value="end">End semester</option><option value="mid">Mid semester</option><option value="class">Class test</option>
@@ -89,6 +94,7 @@ export default function UploadForm({ sectionId, subjects, subjectId: fixed, limi
             <option value="section">Everyone in my class</option><option value="private">Only me</option>
           </select></div>
       </div>
+      {auto && <p className="hint">One file with all your subjects is fine. It gets split by subject{kind === "pyq" ? ", year and exam" : ""}, and you check the result before anything is saved.</p>}
       <label className={`drop ${over ? "drop--over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files); }}>
         <input id="up-file" type="file" multiple accept=".pdf,.docx,.pptx,.txt,.md,image/jpeg,image/png,image/webp" onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
@@ -100,7 +106,7 @@ export default function UploadForm({ sectionId, subjects, subjectId: fixed, limi
           {items.map((it, i) => (
             <li key={i}>
               <span className="upload__name">{it.file.name}</span>
-              {kind === "pyq" && it.state !== "done" && (
+              {kind === "pyq" && !auto && it.state !== "done" && (
                 <label>Year of exam <input id={`up-year-${i}`} className={`input ${asked && !it.year ? "input--missing" : ""}`} placeholder="2024" type="number" min="1990" max={new Date().getFullYear()} value={it.year} onChange={(e) => patch(i, { year: e.target.value })} required /></label>
               )}
               {it.message && <span role="status" className={it.state === "error" ? "text-signal" : "text-go"}>{it.message}</span>}

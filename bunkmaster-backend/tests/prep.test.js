@@ -108,6 +108,65 @@ test("imported students get one-time passwords and must change them", async () =
   assert.equal((await call("GET", `/sections/${section.id}`, { token: ch.data.token })).status, 200);
 });
 
+async function sorted(user, section, id) {
+  for (let i = 0; i < 240; i++) {
+    const r = await call("GET", `/sections/${section.id}/prep/combined/${id}`, { token: user.token });
+    if (r.data.file.status !== "processing") return r.data.file;
+    await new Promise((s) => setTimeout(s, 250));
+  }
+  throw new Error("timed out");
+}
+
+test("one syllabus and one past-paper file sort themselves into subjects", { timeout: 120000 }, async () => {
+  const ctx = await setup(); const { cr, a, b, section, subj } = ctx;
+  const os = await subject(cr, section, "Operating Systems"), cn = await subject(cr, section, "Computer Networks");
+  const base = `/sections/${section.id}/prep`;
+
+  const s1 = await demo(cr, ctx, "combined-syllabus-sem-5-6.pdf", { kind: "syllabus", subjectId: "auto" });
+  assert.equal(s1.status, 201, JSON.stringify(s1.data));
+  const syl = await sorted(cr, section, s1.data.combined.id);
+  assert.equal(syl.status, "review"); assert.equal(syl.parts.length, 6);
+  assert.equal((await call("GET", `${base}/combined/${syl.id}`, { token: a.token })).status, 404, "only the uploader sees it before it is saved");
+  assert.equal((await call("GET", `${base}/documents`, { token: cr.token })).data.documents.length, 0, "nothing is saved before confirming");
+  const ml = syl.parts.find((p) => p.title === "Machine Learning"); assert.equal(ml.subjectId, null);
+  const pick = syl.parts.filter((p) => p.subjectId).map((p) => ({ id: p.id, subjectId: p.subjectId }));
+  assert.equal(pick.length, 3);
+  const ok = await call("POST", `${base}/combined/${syl.id}/confirm`, { token: cr.token, body: { parts: [...pick, { id: ml.id, newSubject: "Machine Learning" }] } });
+  assert.equal(ok.status, 201, JSON.stringify(ok.data)); assert.equal(ok.data.saved.length, 4);
+
+  const s2 = await demo(a, ctx, "combined-past-papers.pdf", { kind: "pyq", subjectId: "auto" });
+  const pq = await sorted(a, section, s2.data.combined.id);
+  assert.deepEqual(pq.parts.map((p) => [p.subjectId, p.examYear, p.examType, p.count]), [[subj.id, 2024, "end", 4], [os.id, 2023, "mid", 2], [cn.id, 2023, "end", 4], [os.id, 2023, "end", 3], [null, 2024, "end", 2]]);
+  assert.equal(pq.parts[3].sure, false, "no subject was printed on that one");
+  const nope = await call("POST", `${base}/combined/${pq.id}/confirm`, { token: a.token, body: { parts: [{ id: pq.parts[4].id, newSubject: "Cloud Computing", examYear: 2024 }] } });
+  assert.equal(nope.status, 403, "students can't add subjects");
+  const parts = pq.parts.filter((p) => p.subjectId).map((p) => ({ id: p.id, subjectId: p.subjectId, examYear: p.examYear, examType: p.examType }));
+  assert.equal((await call("POST", `${base}/combined/${pq.id}/confirm`, { token: a.token, body: { parts } })).status, 201);
+
+  const docs = (await call("GET", `${base}/documents`, { token: b.token })).data.documents;
+  const osDocs = docs.filter((d) => d.subjectId === os.id);
+  assert.deepEqual(osDocs.map((d) => d.kind).sort(), ["pyq", "pyq", "syllabus"]);
+  assert.equal(osDocs.find((d) => d.kind === "pyq").pageCount, 1, "only that paper's page is kept");
+  const file = await call("GET", `${base}/documents/${osDocs[0].id}/file`, { token: b.token, raw: true });
+  assert.equal(Buffer.from(await file.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
+  assert.equal((await call("PATCH", `${base}/documents/${osDocs[0].id}`, { token: a.token, body: { subjectId: "nope" } })).status, 400);
+
+  // Machine Learning has a syllabus but no past papers: it still gets topics and a plan
+  const mlId = ok.data.saved.find((x) => /Machine/.test(x.title)).subjectId;
+  const an = (await call("GET", `${base}/subjects/${mlId}/analysis`, { token: b.token })).data;
+  assert.equal(an.basis, "syllabus"); assert.ok(an.otherTopics.length >= 12);
+  const date = new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10);
+  assert.equal((await call("PUT", `${base}/plan/exams/${mlId}`, { token: b.token, body: { date } })).status, 200);
+  assert.equal((await call("PUT", `${base}/plan/settings`, { token: b.token, body: { minutesPerDay: 90 } })).status, 200);
+  const get = async (u) => (await call("GET", `${base}/plan`, { token: u.token })).data;
+  const p1 = await get(b); const first = p1.days[0].items[0];
+  assert.equal(p1.minutesPerDay, 90); assert.equal(first.subject, "Machine Learning");
+  await call("PUT", `${base}/prepared`, { token: b.token, body: { subjectId: mlId, topicKeys: [first.id], prepared: true } });
+  const p2 = await get(b);
+  assert.equal(p2.doneToday[0].id, first.id); assert.ok(!p2.days.flatMap((d) => d.items).some((x) => x.id === first.id));
+  assert.equal((await get(a)).subjects.length, 0, "plans are personal");
+});
+
 test("AI outline cites real pages, is cached, and never sends private files", { skip: !process.env.TEST_AI }, async () => {
   const ctx = await setup(); const { a, b, section, subj } = ctx;
   for (const [f, x] of [["dbms-end-sem-2024.pdf", { kind: "pyq", examYear: 2024 }], ["dbms-class-notes.pdf", { kind: "notes", visibility: "private" }]]) {

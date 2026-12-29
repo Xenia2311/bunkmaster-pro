@@ -35,6 +35,10 @@ model User {
   extraLecturesMade ExtraLecture[]      @relation("ExtraLectureCreatedBy")
   studyDocuments    StudyDocument[]
   preparedQuestions PreparedQuestion[]
+  preparedTopics    PreparedTopic[]
+  examDates         ExamDate[]
+  studySettings     StudySettings[]
+  combinedFiles     CombinedFile[]
 }
 
 // ---------------------------------------------------------------------------
@@ -81,6 +85,8 @@ model Section {
   announcements  Announcement[]
   extraLectures  ExtraLecture[]
   studyDocuments StudyDocument[]
+  combinedFiles  CombinedFile[]
+  studySettings  StudySettings[]
 
   // Uniqueness (institution + branch + year + division) is checked in routes/sections.js
   @@index([branch, year])
@@ -131,6 +137,8 @@ model Subject {
   extraLectures     ExtraLecture[]
   studyDocuments    StudyDocument[]
   studyGuides       StudyGuide[]
+  preparedTopics    PreparedTopic[]
+  examDates         ExamDate[]
 
   @@index([sectionId])
 }
@@ -397,6 +405,7 @@ model StudyPassage {
   documentId String
   page       Int
   position   Int
+  heading    String?
   text       String
   document   StudyDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
@@ -439,4 +448,63 @@ model StudyGuide {
 
   @@unique([subjectId, topicHash])
   @@index([createdById, createdAt])
+}
+
+// Topics that come from a syllabus or notes, ticked off by one student
+model PreparedTopic {
+  userId    String
+  subjectId String
+  topicKey  String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@id([userId, subjectId, topicKey])
+}
+
+model ExamDate {
+  userId    String
+  subjectId String
+  date      DateTime @db.Date
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@id([userId, subjectId])
+}
+
+model StudySettings {
+  userId        String
+  sectionId     String
+  minutesPerDay Int     @default(120)
+  user          User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  section       Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, sectionId])
+}
+
+// One upload covering several subjects, kept only until its parts are confirmed
+model CombinedFile {
+  id           String             @id @default(uuid())
+  sectionId    String
+  uploadedById String
+  kind         DocumentKind
+  visibility   DocumentVisibility @default(section)
+  examType     String?
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  bytes        Bytes
+  status       String             @default("processing") // processing, review, failed
+  statusNote   String?
+  attempts     Int                @default(0)
+  pagesRead    Int                @default(0)
+  pagesTotal   Int                @default(0)
+  pages        Json? // text read so far, so a restart carries on
+  parts        Json? // suggested split, waiting for the uploader
+  createdAt    DateTime           @default(now())
+
+  section    Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  uploadedBy User    @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@index([sectionId, uploadedById])
 }

@@ -132,3 +132,25 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--signal); width
 @media print { .exam { border: 0; box-shadow: none; padding: 0; } }
 
 @media print { .navbar, .bottom-nav, .no-print { display: none !important; } body { background: #fff; } .exam, .exam * { color: #000 !important; background: #fff !important; } .app-shell { padding: 0; max-width: none; } }
+
+.plan-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 22px; }
+.plan-settings .field { margin: 0; }
+.plan-facts { list-style: none; margin-bottom: 18px; display: grid; gap: 6px; }
+.plan-facts li { display: flex; gap: 4px 14px; flex-wrap: wrap; } .plan-facts span { color: var(--ghost-2); }
+.plan-warn { border: 1px solid var(--caution); border-radius: var(--r-md); padding: 14px 18px; margin-bottom: 20px; }
+.plan-warn ul { padding: 8px 0 0 20px; } .plan-warn summary { cursor: pointer; margin-top: 6px; }
+.plan__done { text-decoration: line-through; color: var(--ghost-2); }
+.plan__exam { color: var(--signal); font-weight: 600; }
+.plan-today { margin-bottom: 24px; } .plan-today .page-head { margin-bottom: 10px; align-items: center; } .plan-today h2 { font-size: 1.2rem; }
+.plan-today ul { list-style: none; } .plan-today li { display: flex; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line-2); } .plan-today li > span { color: var(--ghost-2); }
+.sort-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; } .sort-card span { overflow-wrap: anywhere; }
+.sort > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px 28px; padding: 18px 20px; }
+.sort__about { display: grid; gap: 4px; align-content: start; } .sort__about strong { font-family: var(--font-display); font-size: 1.1rem; } .sort__about > span { font-size: 0.92rem; }
+.sort__about > span:not([class*="text-"]) { color: var(--ghost-2); }
+.sort__about summary { cursor: pointer; color: var(--ghost-2); font-size: 0.92rem; } .sort__about details ul { padding: 6px 0 0 18px; color: var(--ghost-2); font-size: 0.9rem; }
+.sort__set { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; } .sort__set .field { margin: 0; flex: 1 1 150px; } .sort__set .sort__year { flex: 0 1 92px; }
+.sort__skip .sort__about strong { color: var(--ghost-2); }
+.sort__save { margin-top: 20px; }
+.move { width: auto; max-width: 130px; padding: 6px 8px; font-size: 0.86rem; }
+.syllabus-units { columns: 1; }
+@media (max-width: 640px) { .sort > li { grid-template-columns: 1fr; } }

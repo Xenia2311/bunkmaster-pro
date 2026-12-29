@@ -10,6 +10,9 @@ const { detectType, mimeFor } = require("../prep/fileType");
 const { enqueue } = require("../prep/processor");
 const { analyse } = require("../prep/analysis");
 const { parseSyllabus } = require("../prep/passages");
+const { cutPages } = require("../prep/cutPages");
+const { plan } = require("../prep/plan");
+const { today, dateOnly } = require("../utils/attendanceSync");
 const ai = require("../prep/guide");
 
 const router = express.Router({ mergeParams: true });
@@ -62,12 +65,14 @@ router.post("/documents", uploads, upload.single("file"), [
   body("examType").optional({ values: "falsy" }).isIn(["end", "mid", "class"]),
 ], wrap(async (req, res) => {
   if (invalid(req, res)) return;
+  const auto = req.body.subjectId === "auto"; // several subjects in one file
   if (!req.file) return res.status(400).json({ error: "Choose a file to upload." });
   const { sectionId } = req.params;
   const { subjectId, kind } = req.body;
-  const subject = await prisma.subject.findFirst({ where: { id: subjectId, sectionId } });
-  if (!subject) return res.status(400).json({ error: "That subject isn't in this class." });
-  if (kind === "pyq" && !req.body.examYear) return res.status(400).json({ error: "Add the year of the paper. Newer papers count for more." });
+  if (auto && !["pyq", "syllabus"].includes(kind)) return res.status(400).json({ error: "Sorting works for past papers and syllabuses. Choose a subject for notes and books." });
+  const subject = auto ? null : await prisma.subject.findFirst({ where: { id: subjectId, sectionId } });
+  if (!auto && !subject) return res.status(400).json({ error: "That subject isn't in this class." });
+  if (!auto && kind === "pyq" && !req.body.examYear) return res.status(400).json({ error: "Add the year of the paper. Newer papers count for more." });
 
   const bytes = req.file.buffer;
   const type = await detectType(bytes, req.file.originalname);
@@ -75,12 +80,24 @@ router.post("/documents", uploads, upload.single("file"), [
 
   const visibility = req.body.visibility || "section";
   const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
-  const twin = await prisma.studyDocument.findFirst({ where: { ...visible(req), subjectId, sha256, status: { not: "failed" } } });
+  const twin = auto ? null : await prisma.studyDocument.findFirst({ where: { ...visible(req), subjectId, sha256, status: { not: "failed" } } });
   if (twin) return res.status(409).json({ error: `This file is already here as "${twin.title}".` });
 
-  const used = await prisma.studyDocument.aggregate({ where: { sectionId }, _sum: { sizeBytes: true } });
-  if ((used._sum.sizeBytes || 0) + bytes.length > CLASS_QUOTA_MB * 1024 * 1024) {
+  const [used, waiting] = await Promise.all([
+    prisma.studyDocument.aggregate({ where: { sectionId }, _sum: { sizeBytes: true } }),
+    prisma.combinedFile.aggregate({ where: { sectionId }, _sum: { sizeBytes: true } }),
+  ]);
+  if ((used._sum.sizeBytes || 0) + (waiting._sum.sizeBytes || 0) + bytes.length > CLASS_QUOTA_MB * 1024 * 1024) {
     return res.status(413).json({ error: `Your class has used its ${CLASS_QUOTA_MB} MB of storage. Delete some files first.` });
+  }
+
+  if (auto) {
+    const job = await prisma.combinedFile.create({
+      data: { sectionId, uploadedById: req.user.id, kind, visibility, examType: req.body.examType || null, fileName: req.file.originalname.slice(0, 200), mimeType: mimeFor(type, bytes), sizeBytes: bytes.length, bytes },
+      select: { id: true },
+    });
+    enqueue(job.id, true);
+    return res.status(201).json({ combined: { id: job.id } });
   }
 
   const doc = await prisma.studyDocument.create({
@@ -112,15 +129,17 @@ router.patch("/documents/:documentId", [
   body("title").optional().trim().isLength({ min: 1, max: 120 }).withMessage("The title can't be empty."),
   body("examYear").optional().isInt({ min: 1990, max: 2100 }).withMessage("Enter a year like 2024.").toInt(),
   body("visibility").optional().isIn(["section", "private"]),
+  body("subjectId").optional().isString(),
 ], wrap(async (req, res) => {
   if (invalid(req, res)) return;
   const doc = await findDoc(req, res); if (!doc) return;
   if (!mayEdit(req, doc)) return res.status(403).json({ error: "Only the uploader or a class rep can change this." });
-  const { title, examYear, visibility } = req.body;
+  const { title, examYear, visibility, subjectId } = req.body;
+  if (subjectId && !(await prisma.subject.findFirst({ where: { id: subjectId, sectionId: req.params.sectionId } }))) return res.status(400).json({ error: "That subject isn't in this class." });
   if (visibility && doc.uploadedById !== req.user.id) return res.status(403).json({ error: "Only the uploader can change who sees this." });
   const updated = await prisma.studyDocument.update({
     where: { id: doc.id },
-    data: { ...(title && { title }), ...(examYear && doc.kind === "pyq" && { examYear }), ...(visibility && { visibility }) }, include,
+    data: { ...(title && { title }), ...(subjectId && { subjectId }), ...(examYear && doc.kind === "pyq" && { examYear }), ...(visibility && { visibility }) }, include,
   });
   res.json({ document: shape(req, updated) });
 }));
@@ -130,6 +149,95 @@ router.delete("/documents/:documentId", wrap(async (req, res) => {
   if (!mayEdit(req, doc)) return res.status(403).json({ error: "Only the uploader or a class rep can delete this." });
   await prisma.studyDocument.delete({ where: { id: doc.id } });
   res.json({ success: true });
+}));
+
+// ── Files covering several subjects: suggest, review, save ─────
+const jobShape = { id: true, kind: true, visibility: true, fileName: true, status: true, statusNote: true, pagesRead: true, pagesTotal: true, createdAt: true };
+const mine = (req) => ({ sectionId: req.params.sectionId, uploadedById: req.user.id });
+
+router.get("/combined", wrap(async (req, res) => {
+  res.json({ files: await prisma.combinedFile.findMany({ where: mine(req), select: jobShape, orderBy: { createdAt: "desc" } }) });
+}));
+
+router.get("/combined/:fileId", wrap(async (req, res) => {
+  const job = await prisma.combinedFile.findFirst({ where: { id: req.params.fileId, ...mine(req) }, select: { ...jobShape, parts: true } });
+  if (!job) return res.status(404).json({ error: "That file isn't waiting to be sorted any more." });
+  res.json({ file: { ...job, parts: (job.parts || []).map(({ questions, text, ...p }) => p) }, mayAddSubjects: isClassAdmin(req.membership.role) });
+}));
+
+router.delete("/combined/:fileId", wrap(async (req, res) => {
+  await prisma.combinedFile.deleteMany({ where: { id: req.params.fileId, ...mine(req) } });
+  res.json({ success: true });
+}));
+
+/** body: { parts: [{ id, subjectId? | newSubject?, examYear?, examType? }] }. Parts left out are not saved. */
+router.post("/combined/:fileId/confirm", [
+  body("parts").isArray({ min: 1, max: 100 }).withMessage("Choose a subject for at least one part."),
+  body("parts.*.id").isString(),
+  body("parts.*.subjectId").optional({ nullable: true }).isString(),
+  body("parts.*.newSubject").optional({ nullable: true }).trim().isLength({ min: 2, max: 100 }).withMessage("Give the new subject a name."),
+  body("parts.*.examYear").optional({ nullable: true }).isInt({ min: 1990, max: 2100 }).withMessage("Enter a year like 2024.").toInt(),
+  body("parts.*.examType").optional({ nullable: true }).isIn(["end", "mid", "class"]),
+], wrap(async (req, res) => {
+  if (invalid(req, res)) return;
+  const { sectionId } = req.params;
+  const job = await prisma.combinedFile.findFirst({ where: { id: req.params.fileId, status: "review", ...mine(req) } });
+  if (!job) return res.status(404).json({ error: "That file isn't waiting to be sorted any more." });
+  const byId = new Map(job.parts.map((p) => [p.id, p]));
+  const subjects = await prisma.subject.findMany({ where: { sectionId } });
+  const known = new Map(subjects.map((s) => [s.id, s]));
+
+  const chosen = [];
+  for (const c of req.body.parts) {
+    const part = byId.get(c.id);
+    if (!part || (!c.subjectId && !c.newSubject)) return res.status(400).json({ error: "Something in the list changed. Reload and try again." });
+    if (c.subjectId && !known.has(c.subjectId)) return res.status(400).json({ error: "One of those subjects isn't in this class." });
+    if (c.newSubject && !isClassAdmin(req.membership.role)) return res.status(403).json({ error: "Only a class rep can add new subjects." });
+    if (job.kind === "pyq" && !c.examYear) return res.status(400).json({ error: "Add the year of every paper you're saving." });
+    chosen.push({ ...part, ...c });
+  }
+
+  // One syllabus per subject, even if the file covers it in two places
+  const groups = new Map();
+  for (const c of chosen) {
+    const key = job.kind === "syllabus" ? c.subjectId || `new:${c.newSubject.toLowerCase()}` : c.id;
+    groups.set(key, [...(groups.get(key) || []), c]);
+  }
+
+  const cut = await cutPages(Buffer.from(job.bytes), job.mimeType, [...groups.values()].map((g) => g.map((p) => [p.pageFrom, p.pageTo])));
+  const saved = [];
+  await prisma.$transaction(async (tx) => {
+    const created = new Map(subjects.map((s) => [s.name.toLowerCase(), s.id]));
+    let n = 0;
+    for (const group of groups.values()) {
+      const first = group[0];
+      let subjectId = first.subjectId;
+      if (!subjectId) {
+        const key = first.newSubject.toLowerCase();
+        if (!created.has(key)) created.set(key, (await tx.subject.create({ data: { sectionId, name: first.newSubject, createdById: req.user.id } })).id);
+        subjectId = created.get(key);
+      }
+      const name = known.get(subjectId)?.name || first.newSubject;
+      const text = group.flatMap((p) => p.text || []).map((p) => p.text).join("\n");
+      const file = cut[n++] || { bytes: Buffer.from(job.kind === "pyq" ? first.questions.map((q) => `${q.label || ""} ${q.text}${q.marks ? ` [${q.marks}]` : ""}`.trim()).join("\n") : text), mimeType: "text/plain; charset=utf-8", ext: "txt", pages: 1 };
+      const examName = { end: "end sem", mid: "mid sem", class: "class test" }[first.examType] || "paper";
+      const title = job.kind === "pyq" ? `${name} ${examName} ${first.examYear}` : `${name} syllabus`;
+      const offset = first.pageFrom - 1;
+      const doc = await tx.studyDocument.create({
+        data: {
+          sectionId, subjectId, uploadedById: req.user.id, kind: job.kind, visibility: job.visibility, title: title.slice(0, 120), status: "ready",
+          examYear: job.kind === "pyq" ? first.examYear : null, examType: job.kind === "pyq" ? first.examType || null : null,
+          fileName: `${title.replace(/[^\p{L}\p{N} ._-]/gu, "").slice(0, 100)}.${file.ext}`, mimeType: file.mimeType, sizeBytes: file.bytes.length, pageCount: file.pages,
+          sha256: crypto.createHash("sha256").update(file.bytes).update(first.id).digest("hex"), file: { create: { bytes: file.bytes } },
+        },
+      });
+      if (job.kind === "pyq") await tx.paperQuestion.createMany({ data: first.questions.map((q) => ({ ...q, documentId: doc.id })) });
+      else await tx.studyPassage.createMany({ data: group.flatMap((p) => p.text).map((p, i) => ({ documentId: doc.id, page: Math.max(1, p.page - offset), position: i, text: p.text })) });
+      saved.push({ id: doc.id, subjectId, title });
+    }
+    await tx.combinedFile.delete({ where: { id: job.id } });
+  }, { timeout: 60000, maxWait: 15000 });
+  res.status(201).json({ saved });
 }));
 
 // ── Questions inside a paper (so mistakes in reading can be fixed) ──
@@ -171,24 +279,55 @@ router.delete("/documents/:documentId/questions/:questionId", wrap(async (req, r
   res.json({ success: true });
 }));
 
+/** The calendar day a moment falls on at the college, as UTC midnight */
+const localDay = (d) => dateOnly(new Intl.DateTimeFormat("en-CA", { timeZone: process.env.APP_TIMEZONE || "Asia/Kolkata" }).format(d)).getTime();
+
 // ── Analysis ───────────────────────────────────────────────────
+/**
+ * Analysing a long book takes seconds, so results are remembered until the
+ * files or questions change. What each student has ticked is added afterwards.
+ */
+const remembered = new Map();
+function withProgress(a, prepared, keys) {
+  const questionDay = (q) => prepared.get(q.id);
+  return {
+    ...a,
+    topics: a.topics.map((t) => {
+      const questions = t.questions.map((q) => ({ ...q, prepared: prepared.has(q.id) }));
+      return { ...t, questions, prepared: questions.every((q) => q.prepared), preparedAt: Math.max(0, ...t.questions.map((q) => questionDay(q) || 0)) };
+    }),
+    otherTopics: a.otherTopics.map((t) => ({ ...t, prepared: keys.has(t.id), preparedAt: keys.get(t.id) || 0 })),
+  };
+}
+
 async function loadAnalysis(req, { subjectId, subject, examType, sharedOnly = false }) {
   const where = {
     ...(sharedOnly ? { sectionId: req.params.sectionId, visibility: "section" } : visible(req)),
     subjectId, status: "ready",
   };
-  const [papers, sources, syllabusDocs, prepared] = await Promise.all([
+  const [papers, sources, syllabusDocs, prepared, preparedTopics] = await Promise.all([
     prisma.studyDocument.findMany({ where: { ...where, kind: "pyq", ...(examType ? { examType } : {}) }, include: { questions: { orderBy: { position: "asc" } } } }),
     prisma.studyDocument.findMany({ where: { ...where, kind: { in: ["notes", "book"] } }, select: { id: true, title: true, kind: true } }),
     prisma.studyDocument.findMany({ where: { ...where, kind: "syllabus" }, include: { passages: { orderBy: { position: "asc" } } }, orderBy: { createdAt: "desc" }, take: 1 }),
-    prisma.preparedQuestion.findMany({ where: { userId: req.user.id, question: { document: { subjectId } } }, select: { questionId: true } }),
+    prisma.preparedQuestion.findMany({ where: { userId: req.user.id, question: { document: { subjectId } } }, select: { questionId: true, createdAt: true } }),
+    prisma.preparedTopic.findMany({ where: { userId: req.user.id, subjectId } }),
   ]);
-  const byId = new Map(sources.map((s) => [s.id, s]));
-  const passages = (await prisma.studyPassage.findMany({ where: { documentId: { in: [...byId.keys()] } }, take: 12000 }))
-    .map((p) => ({ ...p, title: byId.get(p.documentId).title, kind: byId.get(p.documentId).kind }));
-  const syllabus = syllabusDocs.length ? parseSyllabus(syllabusDocs[0].passages.map((p) => p.text).join("\n")) : [];
+  const key = crypto.createHash("sha256").update(JSON.stringify([
+    subject, papers.map((p) => [p.id, p.title, p.examYear, p.examType, p.questions.map((q) => [q.id, q.text, q.marks])]),
+    sources.map((x) => [x.id, x.title]).sort(), syllabusDocs.map((x) => x.id),
+  ])).digest("hex");
+  let analysis = remembered.get(key);
+  if (!analysis) {
+    const byId = new Map(sources.map((x) => [x.id, x]));
+    const passages = (await prisma.studyPassage.findMany({ where: { documentId: { in: [...byId.keys()] } }, orderBy: [{ documentId: "asc" }, { position: "asc" }], take: 12000 }))
+      .map((p) => ({ ...p, title: byId.get(p.documentId).title, kind: byId.get(p.documentId).kind }));
+    const syllabus = syllabusDocs.length ? parseSyllabus(syllabusDocs[0].passages.map((p) => p.text).join("\n")) : [];
+    analysis = analyse({ subject, papers, passages, syllabus });
+  }
+  remembered.delete(key); remembered.set(key, analysis); // most recently used goes last
+  if (remembered.size > 40) remembered.delete(remembered.keys().next().value);
   return {
-    analysis: analyse({ subject, papers, passages, syllabus, prepared: new Set(prepared.map((p) => p.questionId)) }),
+    analysis: withProgress(analysis, new Map(prepared.map((p) => [p.questionId, localDay(p.createdAt)])), new Map(preparedTopics.map((p) => [p.topicKey, localDay(p.createdAt)]))),
     sourceCount: sources.length, hasSyllabus: syllabusDocs.length > 0,
   };
 }
@@ -201,14 +340,59 @@ router.get("/subjects/:subjectId/analysis", [query("examType").optional().isIn([
   res.json({ subject: { id: subject.id, name: subject.name }, sourceCount, hasSyllabus, aiEnabled: ai.enabled(), ...analysis });
 }));
 
-/** Tick topics off: { questionIds, prepared } */
-router.put("/prepared", [body("questionIds").isArray({ min: 1, max: 200 }), body("questionIds.*").isString(), body("prepared").isBoolean().toBoolean()], wrap(async (req, res) => {
+/** Tick topics off: { questionIds?, subjectId?, topicKeys?, prepared } */
+router.put("/prepared", [body("topicKeys").optional().isArray({ max: 200 }), body("topicKeys.*").isString().isLength({ min: 3, max: 200 }), body("subjectId").optional().isString(), body("questionIds").optional().isArray({ max: 200 }), body("questionIds.*").isString(), body("prepared").isBoolean().toBoolean()], wrap(async (req, res) => {
   if (invalid(req, res)) return;
-  const questions = await prisma.paperQuestion.findMany({ where: { id: { in: req.body.questionIds }, document: visible(req) }, select: { id: true } });
+  if (req.body.topicKeys?.length) {
+    const subject = await prisma.subject.findFirst({ where: { id: req.body.subjectId || "", sectionId: req.params.sectionId } });
+    if (!subject) return res.status(400).json({ error: "That subject isn't in this class." });
+    const rows = req.body.topicKeys.map((topicKey) => ({ userId: req.user.id, subjectId: subject.id, topicKey }));
+    if (req.body.prepared) await prisma.preparedTopic.createMany({ data: rows, skipDuplicates: true });
+    else await prisma.preparedTopic.deleteMany({ where: { userId: req.user.id, subjectId: subject.id, topicKey: { in: req.body.topicKeys } } });
+  }
+  const questions = await prisma.paperQuestion.findMany({ where: { id: { in: req.body.questionIds || [] }, document: visible(req) }, select: { id: true } });
   const ids = questions.map((q) => q.id);
   if (req.body.prepared) {
     await prisma.preparedQuestion.createMany({ data: ids.map((questionId) => ({ userId: req.user.id, questionId })), skipDuplicates: true });
   } else await prisma.preparedQuestion.deleteMany({ where: { userId: req.user.id, questionId: { in: ids } } });
+  res.json({ success: true });
+}));
+
+// ── Study plan across every exam ───────────────────────────────
+router.get("/plan", wrap(async (req, res) => {
+  const { sectionId } = req.params;
+  const [settings, dates] = await Promise.all([
+    prisma.studySettings.findUnique({ where: { userId_sectionId: { userId: req.user.id, sectionId } } }),
+    prisma.examDate.findMany({ where: { userId: req.user.id, subject: { sectionId } }, include: { subject: { select: { id: true, name: true } } }, orderBy: { date: "asc" } }),
+  ]);
+  const now = today().getTime();
+  const exams = [];
+  for (const d of dates) {
+    if (d.date.getTime() <= now) continue; // the exam is over
+    const { analysis } = await loadAnalysis(req, { subjectId: d.subjectId, subject: d.subject.name });
+    exams.push({ subjectId: d.subjectId, name: d.subject.name, date: d.date.getTime(), basis: analysis.basis, topics: [...analysis.topics, ...analysis.otherTopics] });
+  }
+  res.json({ ...plan({ exams, minutesPerDay: settings?.minutesPerDay ?? 120, today: now }), examDates: dates.map((d) => ({ subjectId: d.subjectId, date: d.date.toISOString().slice(0, 10) })) });
+}));
+
+router.put("/plan/settings", [body("minutesPerDay").isInt({ min: 30, max: 720 }).withMessage("Choose between 30 minutes and 12 hours a day.").toInt()], wrap(async (req, res) => {
+  if (invalid(req, res)) return;
+  const key = { userId: req.user.id, sectionId: req.params.sectionId }, { minutesPerDay } = req.body;
+  await prisma.studySettings.upsert({ where: { userId_sectionId: key }, update: { minutesPerDay }, create: { ...key, minutesPerDay } });
+  res.json({ success: true });
+}));
+
+router.put("/plan/exams/:subjectId", [body("date").optional({ nullable: true }).isISO8601().withMessage("Choose a date.")], wrap(async (req, res) => {
+  if (invalid(req, res)) return;
+  const subject = await prisma.subject.findFirst({ where: { id: req.params.subjectId, sectionId: req.params.sectionId } });
+  if (!subject) return res.status(404).json({ error: "Subject not found in this class." });
+  const key = { userId: req.user.id, subjectId: subject.id };
+  if (!req.body.date) await prisma.examDate.deleteMany({ where: key });
+  else {
+    const date = dateOnly(req.body.date);
+    if (date <= today()) return res.status(400).json({ error: "The exam date has to be in the future." });
+    await prisma.examDate.upsert({ where: { userId_subjectId: key }, update: { date }, create: { ...key, date } });
+  }
   res.json({ success: true });
 }));
 
