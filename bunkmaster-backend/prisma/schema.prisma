@@ -39,6 +39,20 @@ model User {
   examDates         ExamDate[]
   studySettings     StudySettings[]
   combinedFiles     CombinedFile[]
+  passwordResets    PasswordReset[]
+}
+
+/// One-time links from "Forgot password". Only a hash of the link is stored.
+model PasswordReset {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 // ---------------------------------------------------------------------------
@@ -74,6 +88,7 @@ model Section {
   institutionName   String?
   joinCode          String       @unique
   semesterStartDate DateTime?    @db.Date
+  batchRanges       Json? // [{ from, to, batch }] by roll number, also used for people who join later
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
@@ -104,7 +119,8 @@ model SectionMembership {
   sectionId   String
   role        SectionRole @default(student)
   batchNumber Int         @default(1) // which lab batch (1-4) this student belongs to
-  rollNumber  Int? 
+  rollNumber  Int?
+  targetPercent Int      @default(75) // the attendance this student is aiming for
   joinedAt    DateTime    @default(now())
 
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -124,6 +140,9 @@ model Subject {
   name          String
   // Optional: total lectures planned for the semester (used for strategy calc)
   semesterTotal Int?
+  shortName       String? // as written on the timetable, e.g. "DBMS"
+  teacher         String?
+  teacherInitials String? // as written on the timetable, e.g. "SCC"
   createdById   String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -156,7 +175,8 @@ model TimetableSlot {
   slotIndex Int // 0-8
   isBreak   Boolean @default(false)
   subjectId String? // lecture for this slot (whole section)
-  
+  teacher   String? // only when it differs from the subject's usual teacher
+  room      String?
 
   section           Section            @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   subject           Subject?           @relation(fields: [subjectId], references: [id])
@@ -175,7 +195,9 @@ model TimetableLabSlot {
   batchNumber     Int // 1-4
   subjectId       String?
   isLabPair       Boolean @default(false) // true on the first hour of a 2-hour lab
-  pairedSlotIndex Int?    
+  pairedSlotIndex Int?
+  teacher         String?
+  room            String? // e.g. "SCC Lab"
 
   timetableSlot TimetableSlot @relation(fields: [timetableSlotId], references: [id], onDelete: Cascade)
   subject       Subject?      @relation(fields: [subjectId], references: [id])
@@ -221,6 +243,7 @@ model Cancellation {
   date            DateTime           @db.Date
   timetableSlotId String
   subjectId       String
+  batchNumber     Int? // a lab cancelled for one batch; empty = everyone
   reason          String?
   status          CancellationStatus @default(cancelled)
   createdById     String
@@ -260,6 +283,7 @@ model AttendanceRecord {
   // which timetable slot this record corresponds to (for traceability)
   markedByCR Boolean         @default(false)
   timetableSlotId String?
+  extraLectureId  String? // set instead of the slot for extra lectures
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -268,10 +292,27 @@ model AttendanceRecord {
   subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
 
   timetableSlot TimetableSlot? @relation(fields: [timetableSlotId], references: [id])
+  extraLecture  ExtraLecture?  @relation(fields: [extraLectureId], references: [id], onDelete: Cascade)
+  flag          AttendanceFlag?
 
+  @@unique([userId, extraLectureId])
   @@unique([userId, subjectId, date, timetableSlotId])
   @@index([userId, subjectId])
   @@index([subjectId, date])
+}
+
+/// A student says the class rep's mark is wrong. The mark stays until a rep agrees.
+model AttendanceFlag {
+  id           String           @id @default(uuid())
+  recordId     String           @unique
+  markedAs     AttendanceStatus // what it was when flagged
+  note         String?
+  status       String           @default("open") // open, accepted, declined
+  resolvedById String?
+  createdAt    DateTime         @default(now())
+  resolvedAt   DateTime?
+
+  record AttendanceRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
 }
 
 // ---------------------------------------------------------------------------
@@ -312,15 +353,20 @@ model ExtraLecture {
   sectionId   String
   subjectId   String
   date        DateTime @db.Date
+  startTime   String? // "18:00"
+  online      Boolean  @default(false)
+  batchNumber Int? // empty = the whole class
   reason      String?
   createdById String
   createdAt   DateTime @default(now())
+
+  attendanceRecords AttendanceRecord[]
 
   section   Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   createdBy User    @relation("ExtraLectureCreatedBy", fields: [createdById], references: [id])
 
-  @@unique([sectionId, subjectId, date])
+  @@index([sectionId, date])
   @@index([sectionId])
 }
 

@@ -55,7 +55,7 @@ Keep the same GitHub repo, Render service, Vercel project and Supabase database.
 4. **Update the tables**, before pushing. In `bunkmaster-backend`:
    ```bash
    npm install
-   npx prisma migrate status   # lists what is still to be applied; the newest is files_in_chunks
+   npx prisma migrate status   # lists what is still to be applied; the newest is everyday_upgrades
    npx prisma migrate deploy
    ```
    If `status` shows anything else, stop and sort that out first. The current live app keeps working after this step.
@@ -66,6 +66,21 @@ If Supabase says port 6543 (Transaction pooler), Prisma needs `?pgbouncer=true` 
 **Memory:** reading a 34-page, 21 MB scanned bundle peaked at about 490 MB in testing for the server and its reader together. Render's Free and Starter plans have 512 MB, so it is a tight fit. Pages are saved as they are read, so if the server restarts it carries on from the last page. If a file still fails, split the PDF into two or three parts.
 
 **Speed:** the same bundle took a little over two minutes on a normal computer. A free server is many times slower, so allow up to an hour and keep the page open, because free servers sleep when nobody is using them.
+
+## Forgot password emails
+
+They go through Brevo's web API, because Render's free plan blocks normal mail ports.
+
+1. Sign up at brevo.com with the app's support address. Under Senders, check that address is listed and verified.
+2. Open SMTP & API > API keys and generate a key. Copy it once and never put it in the code or a chat.
+3. If Brevo has "Authorized IPs" blocking on for API keys, turn that blocking off. Render's address changes, so a fixed list would stop the emails. The key is then the only protection, so keep it secret.
+4. In Render > Environment, add `BREVO_API_KEY`, `MAIL_FROM` (the verified address) and `APP_URL` (`https://bunkmaster-pro.vercel.app`).
+
+A link works once, for 30 minutes, at most 3 an hour per person. Mail sent from a Gmail address through another service can land in spam. A domain of your own fixes that.
+
+## Timetable upload
+
+Class reps open Timetable > Upload timetable. The reader finds the table's lines, the days and times, then `subject + teacher's initials` in lectures and `batch + subject + initials + room` in labs. Full names come from the list below the table. Everything is checked by the rep before it is saved, and marked attendance is kept. It was tuned on made-up samples: PDFs read perfectly, photos missed a class or two out of 42.
 
 ## How the exam analysis works
 
@@ -98,8 +113,8 @@ TEST_API=http://localhost:4000 npm run test:api
 ## Known limits
 
 - Accounts imported before this version may still use a phone number as password. Ask those students to change it.
-- Class timings (08:30 to 17:15) and a Monday to Friday week are fixed in the code.
-- No "forgot password" email yet; a rep can't reset a password either.
+- Class timings (08:30 to 17:15) and a Monday to Friday timetable are fixed in the code. Saturday and evening lectures go in Extra lectures.
+- Reset emails need a Brevo account. Until then, a rep gives classmates one-time passwords from Members.
 - Handwritten papers and heavy maths or diagrams are not read reliably.
 - Uploads are stored in the database: 25 MB per file and 200 MB per class by default.
 

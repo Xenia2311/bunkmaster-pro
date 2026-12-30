@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { getStats, syncAttendance } from "../api/attendance";
+import { saveTarget } from "../api/everyday";
 import { ApiError } from "../api/client";
 import SubjectTicket from "../components/SubjectTicket";
 import AttendanceGauge from "../components/AttendanceGauge";
@@ -14,8 +15,10 @@ import "./Dashboard.css";
 const DEFAULT_TARGET = 75;
 
 export default function Dashboard() {
-  const { activeSectionId, activeMembership, user } = useAuth();
-  const [target, setTarget] = useState(DEFAULT_TARGET);
+  const { activeSectionId, activeMembership, user, patchMembership } = useAuth();
+  const target = activeMembership?.targetPercent ?? DEFAULT_TARGET;
+  const [typed, setTyped] = useState(String(target));
+  useEffect(() => { setTyped(String(target)); }, [target, activeSectionId]);
   const [stats, setStats]   = useState([]);
   const [loading, setLoading]   = useState(true);
   const [syncing, setSyncing]   = useState(false);
@@ -40,6 +43,15 @@ export default function Dashboard() {
   }, [activeSectionId, target]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Saved once they finish typing, and remembered on every device
+  async function commitTarget() {
+    const n = Math.round(Number(typed));
+    if (typed.trim() === "" || !Number.isFinite(n) || n < 1 || n > 100) { setTyped(String(target)); return; }
+    if (n === target) { setTyped(String(n)); return; }
+    setError(null);
+    try { await saveTarget(activeSectionId, n); patchMembership(activeSectionId, { targetPercent: n }); } catch (err) { setError(err.message); setTyped(String(target)); }
+  }
 
   async function handleSync() {
     setSyncing(true); setError(null);
@@ -82,8 +94,8 @@ export default function Dashboard() {
       <div className="dash-top">
         <Words as="p" className="dash-hello">{`${greeting()}${user ? `, ${user.name.split(" ")[0]}` : ""}`}</Words>
         <div className="dash-top__actions">
-          <label className="dash-target">Target
-            <input type="number" min="0" max="100" value={target} onChange={(e) => setTarget(Number(e.target.value) || 0)} aria-label="Target percentage" />%
+          <label className="dash-target">My target
+            <input type="number" inputMode="numeric" min="1" max="100" value={typed} onChange={(e) => setTyped(e.target.value)} onBlur={commitTarget} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} aria-label="My target percentage" />%
           </label>
           <button className="btn btn--ghost" onClick={handleSync} disabled={syncing}>{syncing ? "Syncing…" : "Sync"}</button>
         </div>

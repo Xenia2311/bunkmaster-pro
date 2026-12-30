@@ -24,4 +24,8 @@ const joins = rateLimit({
   keyGenerator: (req) => req.user?.id || req.ip,
   skip: off, message: message("Too many wrong join codes. Wait 15 minutes and try again."),
 });
-module.exports = { loginPerAccount, loginPerAddress, uploads, joins };
+const resets = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false,
+  skip: off, message: message("Too many attempts from this network. Wait 15 minutes and try again."),
+});
+module.exports = { loginPerAccount, loginPerAddress, uploads, joins, resets };

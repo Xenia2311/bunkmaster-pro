@@ -27,7 +27,7 @@
 
 .el-form__top {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 12px;
 }
 
@@ -261,3 +261,6 @@
     grid-template-columns: 1fr;
   }
 }
+.el-form__top .field { margin: 0; min-width: 0; }
+.el-form__checks { display: flex; gap: 6px 26px; flex-wrap: wrap; }
+.el-list .el-card { flex-direction: column; align-items: stretch; }

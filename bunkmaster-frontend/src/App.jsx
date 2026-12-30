@@ -17,6 +17,9 @@ import ExtraLectures from "./pages/ExtraLectures";
 import Admin from "./pages/Admin";
 import BulkImport from "./pages/BulkImport";
 import ChangePassword from "./pages/ChangePassword";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
+import TimetableImport from "./pages/TimetableImport";
 import Prep from "./pages/Prep";
 import PrepSubject from "./pages/PrepSubject";
 import PrepPaper from "./pages/PrepPaper";
@@ -34,6 +37,8 @@ export default function App() {
         {/* Public routes */}
         <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
         <Route path="/register" element={user ? <Navigate to="/" replace /> : <Register />} />
+        <Route path="/forgot-password" element={user ? <Navigate to="/" replace /> : <ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
 
         {/* Authenticated routes */}
         <Route element={<RequireAuth />}>
@@ -51,6 +56,7 @@ export default function App() {
             <Route path="/prep/paper/:documentId" element={<PrepPaper />} />
             <Route path="/prep/:subjectId" element={<PrepSubject />} />
             <Route path="/timetable" element={<Timetable />} />
+            <Route path="/timetable/upload" element={<TimetableImport />} />
             <Route path="/members" element={<Members />} />
             <Route path="/notices" element={<NoticeBoard />} />
             <Route path="/extra-lectures" element={<ExtraLectures />} />

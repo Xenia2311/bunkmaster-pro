@@ -16,12 +16,13 @@ app.get("/health", (req, res) => res.json({ status: "ok", timestamp: new Date().
 
 app.use("/auth", require("./routes/auth"));
 app.use("/auth", require("./routes/changePassword"));
+app.use("/auth", require("./routes/passwordReset"));
 app.use("/sections", require("./routes/sections"));
 
 const nested = {
   subjects: "subjects", timetable: "timetable", holidays: "holidays", attendance: "attendance",
   cancellations: "cancellations", announcements: "announcements", "extra-lectures": "extraLectures",
-  "bulk-import": "bulkImport", prep: "prep",
+  "bulk-import": "bulkImport", prep: "prep", "day-changes": "dayChanges", batches: "batches", "timetable-import": "timetableImport",
 };
 for (const [path, file] of Object.entries(nested)) {
   app.use(`/sections/:sectionId/${path}`, require(`./routes/${file}`));

@@ -59,7 +59,7 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
   if (fromDate > toDate) return { created: 0, scannedDays: 0 };
 
   const range = { gte: fromDate, lte: toDate };
-  const [slots, holidays, members, cancellations] = await Promise.all([
+  const [slots, holidays, members, cancellations, extras] = await Promise.all([
     prisma.timetableSlot.findMany({ where: { sectionId, isBreak: false }, include: { labSlots: true } }),
     prisma.holidayCalendar.findMany({ where: { sectionId, date: range } }),
     prisma.sectionMembership.findMany({
@@ -69,6 +69,7 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
     prisma.cancellation.findMany({
       where: { sectionId, OR: [{ date: range }, { status: "rescheduled", rescheduledDate: range }] },
     }),
+    prisma.extraLecture.findMany({ where: { sectionId, date: range } }),
   ]);
   if (members.length === 0) return { created: 0, scannedDays: 0 };
 
@@ -79,7 +80,7 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
     if (!slotsByDay.has(slot.dayOfWeek)) slotsByDay.set(slot.dayOfWeek, []);
     slotsByDay.get(slot.dayOfWeek).push(slot);
   }
-  const cancelledKeys = new Set(cancellations.map((c) => `${toDateKey(c.date)}|${c.timetableSlotId}|${c.subjectId}`));
+  const cancelledKeys = new Set(cancellations.map((c) => `${toDateKey(c.date)}|${c.timetableSlotId}|${c.subjectId}|${c.batchNumber ?? "all"}`));
   const inBatch = (batches) => (batches ? members.filter((m) => batches.includes(m.batchNumber)) : members);
 
   const expected = new Map(); // key -> row
@@ -100,15 +101,15 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
 
     const continuation = new Set(); // "slotIndex-batch" already covered by a 2-hour lab
     for (const slot of slotsByDay.get(dow) || []) {
-      const statusOf = (subjectId) =>
-        cancelledKeys.has(`${key}|${slot.id}|${subjectId}`) ? "cancelled" : "not_yet_occurred";
+      const statusOf = (subjectId, batch = "all") =>
+        cancelledKeys.has(`${key}|${slot.id}|${subjectId}|all`) || cancelledKeys.has(`${key}|${slot.id}|${subjectId}|${batch}`) ? "cancelled" : "not_yet_occurred";
 
       if (slot.subjectId) add(members, slot.subjectId, date, slot.id, statusOf(slot.subjectId));
 
       for (const lab of slot.labSlots) {
         if (!lab.subjectId || continuation.has(`${slot.slotIndex}-${lab.batchNumber}`)) continue;
         if (lab.isLabPair) continuation.add(`${slot.slotIndex + 1}-${lab.batchNumber}`);
-        add(inBatch([lab.batchNumber]), lab.subjectId, date, slot.id, statusOf(lab.subjectId));
+        add(inBatch([lab.batchNumber]), lab.subjectId, date, slot.id, statusOf(lab.subjectId, lab.batchNumber));
       }
     }
   }
@@ -117,7 +118,7 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
     if (c.status !== "rescheduled" || !c.rescheduledDate || !c.rescheduledTimetableSlotId) continue;
     const date = dateOnly(c.rescheduledDate);
     if (date < fromDate || date > toDate || holidayKeys.has(toDateKey(date))) continue;
-    const batches = batchesFor(slotById.get(c.timetableSlotId), c.subjectId);
+    const batches = c.batchNumber ? [c.batchNumber] : batchesFor(slotById.get(c.timetableSlotId), c.subjectId);
     add(inBatch(batches), c.subjectId, date, c.rescheduledTimetableSlotId, "not_yet_occurred");
   }
 
@@ -149,10 +150,20 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
     await prisma.attendanceRecord.updateMany({ where: { id: { in: restore } }, data: { status: "not_yet_occurred" } });
   }
 
+  // Extra lectures happen on any day, holidays and Saturdays included
   let created = 0;
+  if (extras.length) {
+    const rows = extras.flatMap((e) => inBatch(e.batchNumber ? [e.batchNumber] : null)
+      .map((m) => ({ userId: m.userId, subjectId: e.subjectId, date: e.date, extraLectureId: e.id, status: "not_yet_occurred" })));
+    created += (await prisma.attendanceRecord.createMany({ data: rows, skipDuplicates: true })).count;
+    for (const e of extras.filter((x) => x.batchNumber)) {
+      const others = members.filter((m) => m.batchNumber !== e.batchNumber).map((m) => m.userId);
+      if (others.length) await prisma.attendanceRecord.deleteMany({ where: { extraLectureId: e.id, userId: { in: others }, status: "not_yet_occurred", markedByCR: false } });
+    }
+  }
   if (expected.size) {
     const result = await prisma.attendanceRecord.createMany({ data: [...expected.values()], skipDuplicates: true });
-    created = result.count;
+    created += result.count;
   }
 
   for (const c of cancellations) {
@@ -161,6 +172,7 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
       where: {
         date: c.date, timetableSlotId: c.timetableSlotId, subjectId: c.subjectId,
         markedByCR: false, status: { not: "cancelled" },
+        ...(c.batchNumber ? { userId: { in: inBatch([c.batchNumber]).map((m) => m.userId) } } : {}),
       },
       data: { status: "cancelled" },
     });

@@ -12,6 +12,7 @@ import { todayISO, formatFriendlyDate } from "../utils/dates";
 import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./ExtraLectures.css";
+import "../components/Everyday.css";
 
 export default function ExtraLectures() {
   const { activeSectionId, isClassAdmin } = useAuth();
@@ -67,9 +68,18 @@ export default function ExtraLectures() {
         return {
           ...e,
           attendance,
-          summary: { ...e.summary, attended, missed: attendance.filter((a) => a.status === "missed").length },
+          summary: { ...e.summary, attended, missed: attendance.filter((a) => a.status === "missed").length, unmarked: attendance.filter((a) => a.status === "not_yet_occurred").length },
         };
       }));
+    } catch (err) { setError(err.message); }
+  }
+
+  async function markRest(e) {
+    setError(null);
+    try {
+      await createExtraLecture(activeSectionId, { date: String(e.date).slice(0, 10), subjectId: e.subject.id, startTime: e.startTime || undefined, batchNumber: e.batchNumber || undefined, online: e.online, reason: e.reason || undefined,
+        attendance: e.attendance.filter((a) => a.status === "not_yet_occurred").map((a) => ({ userId: a.userId, status: "attended" })) });
+      load();
     } catch (err) { setError(err.message); }
   }
 
@@ -90,10 +100,10 @@ export default function ExtraLectures() {
         <div>
           <div className="eyebrow">Attendance</div>
           <Title mark="scribble" color="green">Extra Lectures</Title>
-          <p>Log lectures held on holidays or weekends and take attendance immediately.</p>
+          <p>Saturday, evening or online lectures that aren't on the timetable. They count like any other.</p>
         </div>
         <button className="btn btn--primary" onClick={() => setShowForm((v) => !v)}>
-          {showForm ? "Cancel" : "+ Log extra lecture"}
+          {showForm ? "Cancel" : "Add extra lecture"}
         </button>
       </div>
 
@@ -107,7 +117,7 @@ export default function ExtraLectures() {
           subjects={subjects}
           onSaved={(extra) => {
             setShowForm(false);
-            setSuccess(`Extra lecture saved — ${extra.subject?.name || ""}`);
+            setSuccess(`Extra lecture saved: ${extra.subject?.name || ""}.`);
             setTimeout(() => setSuccess(null), 3000);
             load(); // reload to get full attendance data
           }}
@@ -120,7 +130,7 @@ export default function ExtraLectures() {
       ) : extras.length === 0 ? (
         <div className="surface el-empty">
           <h3>No extra lectures yet</h3>
-          <p>Use the button above when a lecture happens on a holiday or weekend.</p>
+          <p>Add one when a lecture is held outside the timetable, like on a Saturday or online in the evening.</p>
         </div>
       ) : (
         <div className="el-list">
@@ -129,12 +139,12 @@ export default function ExtraLectures() {
               <div className="el-card__header">
                 <div className="el-card__left">
                   <div className="el-card__subject">{e.subject.name}</div>
-                  <div className="eyebrow">{formatFriendlyDate(String(e.date).slice(0, 10))}</div>
+                  <div className="hint">{[`${formatFriendlyDate(e.date)}${e.startTime ? ` at ${e.startTime}` : ""}`, e.online && "online", e.batchNumber && `batch ${e.batchNumber}`].filter(Boolean).join(", ")}</div>
                   {e.reason && <p className="el-card__reason">"{e.reason}"</p>}
                   <div className="el-card__summary">
                     <span className="stat-pill stat-pill--go">{e.summary.attended} present</span>
                     <span className="stat-pill stat-pill--signal">{e.summary.missed} absent</span>
-                    <span className="stat-pill stat-pill--ghost">{e.summary.total} total</span>
+                    {e.summary.unmarked > 0 && <span className="stat-pill stat-pill--caution">{e.summary.unmarked} not marked</span>}
                   </div>
                 </div>
                 <div className="el-card__actions">
@@ -142,7 +152,7 @@ export default function ExtraLectures() {
                     className="btn btn--ghost btn--sm"
                     onClick={() => setExpandedId(expandedId === e.id ? null : e.id)}
                   >
-                    {expandedId === e.id ? "Hide attendance" : "View / Edit"}
+                    {expandedId === e.id ? "Hide attendance" : e.summary.unmarked ? "Mark attendance" : "View or edit"}
                   </button>
                   <button className="btn btn--ghost btn--sm" onClick={() => handleDelete(e.id)}>
                     Delete
@@ -153,13 +163,14 @@ export default function ExtraLectures() {
               {/* ── Expanded attendance view/edit ── */}
               {expandedId === e.id && (
                 <div className="el-attendance-view">
-                  <div className="el-attendance-view__header eyebrow">
-                    Attendance — click P/A to change
+                  <div className="el-attendance-view__header row">
+                    <span className="hint">P is present, A is absent.</span>
+                    {e.summary.unmarked > 0 && <button className="btn btn--go btn--sm" onClick={() => markRest(e)}>Mark the other {e.summary.unmarked} present</button>}
                   </div>
                   <div className="el-attendance-grid">
                     {e.attendance.map((a) => (
                       <div key={a.recordId}
-                        className={`el-att-row ${a.status === "attended" ? "el-att-row--present" : "el-att-row--absent"}`}>
+                        className={`el-att-row ${a.status === "attended" ? "el-att-row--present" : a.status === "missed" ? "el-att-row--absent" : ""}`}>
                         <div className="el-att-roll mono">
                           {a.rollNumber ? `#${a.rollNumber}` : "—"}
                         </div>
@@ -191,129 +202,67 @@ export default function ExtraLectures() {
 }
 
 function ExtraLectureForm({ sectionId, members, subjects, onSaved, onError }) {
-  const [date, setDate]         = useState(todayISO());
-  const [subjectId, setSubjectId] = useState("");
-  const [reason, setReason]     = useState("");
+  const [f, setF] = useState({ date: todayISO(), startTime: "", subjectId: "", batchNumber: "", online: false, reason: "", notify: true });
+  const [later, setLater] = useState(false);
   const [attendance, setAttendance] = useState({});
-  const [saving, setSaving]     = useState(false);
+  const [saving, setSaving] = useState(false);
+  const set = (p) => setF((prev) => ({ ...prev, ...p }));
+  const future = f.date > todayISO(), marking = !later && !future;
 
-  // Sort members by roll number then surname
-  const sortedMembers = [...members].sort((a, b) => {
-    if (a.rollNumber !== null && b.rollNumber !== null) return a.rollNumber - b.rollNumber;
-    if (a.rollNumber !== null) return -1;
-    if (b.rollNumber !== null) return 1;
-    const sA = a.name.trim().split(/\s+/).pop().toLowerCase();
-    const sB = b.name.trim().split(/\s+/).pop().toLowerCase();
-    return sA.localeCompare(sB);
-  });
-
-  function markAll(status) {
-    const updated = {};
-    sortedMembers.forEach((m) => { updated[m.userId] = status; });
-    setAttendance(updated);
-  }
-
-  function toggle(userId, status) {
-    setAttendance((p) => ({ ...p, [userId]: status }));
-  }
+  const people = members.filter((m) => !f.batchNumber || m.batchNumber === Number(f.batchNumber)).sort((a, b) =>
+    (a.rollNumber ?? Infinity) - (b.rollNumber ?? Infinity) || a.name.localeCompare(b.name));
+  const marked = people.filter((m) => attendance[m.userId]).length;
+  const markAll = (status) => setAttendance(Object.fromEntries(people.map((m) => [m.userId, status])));
 
   async function handleSubmit(e) {
     e.preventDefault();
-    onError(null);
-
-    const entries = sortedMembers.map((m) => ({
-      userId: m.userId,
-      status: attendance[m.userId] || "missed",
-    }));
-
-    setSaving(true);
+    onError(null); setSaving(true);
     try {
       const res = await createExtraLecture(sectionId, {
-        date, subjectId,
-        reason: reason || undefined,
-        attendance: entries,
+        ...f, reason: f.reason.trim() || undefined, batchNumber: f.batchNumber ? Number(f.batchNumber) : undefined,
+        ...(marking ? { attendance: people.map((m) => ({ userId: m.userId, status: attendance[m.userId] || "missed" })) } : {}),
       });
-      // Reset form state
-      setDate(todayISO());
-      setSubjectId("");
-      setReason("");
-      setAttendance({});
-      onSaved(res.extraLecture);
-    } catch (err) {
-      onError(err.message);
-    } finally {
-      setSaving(false);
-    }
+      onSaved({ ...res.extraLecture, subject: subjects.find((s) => s.id === f.subjectId) });
+    } catch (err) { onError(err.message); setSaving(false); }
   }
-
-  const markedCount = Object.keys(attendance).length;
 
   return (
     <form className="surface el-form" onSubmit={handleSubmit}>
-      <h3>Log extra lecture</h3>
-
+      <h2>Add an extra lecture</h2>
       <div className="el-form__top">
-        <div className="field" style={{ marginBottom: 0, flex: 1 }}>
-          <label>Date</label>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-        </div>
-        <div className="field" style={{ marginBottom: 0, flex: 1 }}>
-          <label>Subject</label>
-          <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} required>
-            <option value="">Select subject</option>
-            {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </div>
-        <div className="field" style={{ marginBottom: 0, flex: 1 }}>
-          <label>Reason (optional)</label>
-          <input value={reason} onChange={(e) => setReason(e.target.value)}
-            placeholder="e.g. Online class on holiday" />
-        </div>
+        <div className="field"><label htmlFor="el-sub">Subject</label><select id="el-sub" value={f.subjectId} onChange={(e) => set({ subjectId: e.target.value })} required><option value="">Choose a subject</option>{subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+        <div className="field"><label htmlFor="el-date">Date</label><input id="el-date" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} required /></div>
+        <div className="field"><label htmlFor="el-time">Starts at</label><input id="el-time" type="time" value={f.startTime} onChange={(e) => set({ startTime: e.target.value })} /></div>
+        <div className="field"><label htmlFor="el-batch">Who is it for?</label><select id="el-batch" value={f.batchNumber} onChange={(e) => set({ batchNumber: e.target.value })}><option value="">Whole class</option>{[1, 2, 3, 4].map((b) => <option key={b} value={b}>Batch {b}</option>)}</select></div>
+        <div className="field"><label htmlFor="el-why">Note (optional)</label><input id="el-why" value={f.reason} maxLength={200} onChange={(e) => set({ reason: e.target.value })} placeholder="Meeting link or room" /></div>
       </div>
-
-      <div className="el-attendance">
-        <div className="el-attendance__header">
-          <div className="eyebrow">
-            Attendance — {markedCount}/{sortedMembers.length} marked
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" className="btn btn--sm btn--go" onClick={() => markAll("attended")}>
-              All present
-            </button>
-            <button type="button" className="btn btn--sm btn--primary" onClick={() => markAll("missed")}>
-              All absent
-            </button>
-          </div>
-        </div>
-        <div className="el-attendance__grid">
-          {sortedMembers.map((m) => {
-            const val = attendance[m.userId] || "";
-            return (
-              <div key={m.userId}
-                className={`el-member ${val === "attended" ? "el-member--present" : val === "missed" ? "el-member--absent" : ""}`}>
-                <div className="el-member__roll mono">
-                  {m.rollNumber ? `#${m.rollNumber}` : "—"}
-                </div>
-                <div className="el-member__name">{m.name}</div>
-                <div className="el-member__btns">
-                  <button type="button"
-                    className={`btn btn--sm ${val === "attended" ? "btn--go" : "btn--ghost"}`}
-                    onClick={() => toggle(m.userId, "attended")}
-                  >P</button>
-                  <button type="button"
-                    className={`btn btn--sm ${val === "missed" ? "btn--primary" : "btn--ghost"}`}
-                    onClick={() => toggle(m.userId, "missed")}
-                  >A</button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      <div className="el-form__checks">
+        <label className="check"><input type="checkbox" checked={f.online} onChange={(e) => set({ online: e.target.checked })} />It's online</label>
+        <label className="check"><input type="checkbox" checked={f.notify} onChange={(e) => set({ notify: e.target.checked })} />Post it on the notice board too</label>
+        {!future && <label className="check"><input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} />Mark attendance later</label>}
       </div>
-
-      <button className="btn btn--primary" type="submit" disabled={saving || !subjectId}>
-        {saving ? "Saving…" : "Save extra lecture + attendance"}
-      </button>
+      {!marking ? <p className="hint">It appears on everyone's Today page that day. It counts once it's marked, by you here or by each student.</p> : (
+        <div className="el-attendance">
+          <div className="el-attendance__header">
+            <div className="hint">{marked} of {people.length} marked. Anyone left blank is saved as absent.</div>
+            <div style={{ display: "flex", gap: 8 }}><button type="button" className="btn btn--sm btn--go" onClick={() => markAll("attended")}>All present</button><button type="button" className="btn btn--sm btn--primary" onClick={() => markAll("missed")}>All absent</button></div>
+          </div>
+          <div className="el-attendance__grid">
+            {people.map((m) => {
+              const val = attendance[m.userId] || "", pick = (status) => setAttendance((p) => ({ ...p, [m.userId]: status }));
+              return (
+                <div key={m.userId} className={`el-member ${val === "attended" ? "el-member--present" : val === "missed" ? "el-member--absent" : ""}`}>
+                  <div className="el-member__roll mono">{m.rollNumber ? `#${m.rollNumber}` : "—"}</div><div className="el-member__name">{m.name}</div>
+                  <div className="el-member__btns">
+                    <button type="button" aria-label={`${m.name} present`} className={`btn btn--sm ${val === "attended" ? "btn--go" : "btn--ghost"}`} onClick={() => pick("attended")}>P</button>
+                    <button type="button" aria-label={`${m.name} absent`} className={`btn btn--sm ${val === "missed" ? "btn--primary" : "btn--ghost"}`} onClick={() => pick("missed")}>A</button>
+                  </div>
+                </div>);
+            })}
+          </div>
+        </div>
+      )}
+      <button className="btn btn--primary" style={{ justifySelf: "start", alignSelf: "flex-start" }} disabled={saving || !f.subjectId}>{saving ? "Saving…" : marking ? "Save lecture and attendance" : "Add lecture"}</button>
     </form>
   );
 }

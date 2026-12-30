@@ -6,10 +6,14 @@ import { addHoliday, deleteHoliday, listHolidays } from "../api/holidays";
 import { getTimetable } from "../api/timetable";
 import { createCancellation } from "../api/cancellations";
 import { updateMember } from "../api/sections";
+import { addSubjects, getBatchRanges, saveBatchRanges } from "../api/everyday";
+import { readSubjectList } from "../utils/subjectList";
 import { todayISO, TIME_SLOTS } from "../utils/dates";
 import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./Admin.css";
+import "./Prep.css";
+import "../components/Everyday.css";
 
 export default function Admin() {
   const { activeSectionId, isClassAdmin } = useAuth();
@@ -150,68 +154,99 @@ function SectionInfoCard({ section, sectionId, onUpdated, setError }) {
 
 /* ── Subjects ───────────────────────────────────────────────── */
 function SubjectsCard({ sectionId, subjects, onChange, setError, flash }) {
-  const [name, setName]       = useState("");
-  const [semTotal, setSemTotal] = useState("");
+  const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [openId, setOpenId] = useState(null);
+  const [pasting, setPasting] = useState(false);
 
   async function handleAdd(e) {
     e.preventDefault();
     setSubmitting(true); setError(null);
     try {
-      const res = await createSubject(sectionId, {
-        name: name.trim(),
-        semesterTotal: semTotal ? Number(semTotal) : undefined,
-      });
+      const res = await createSubject(sectionId, { name: name.trim() });
       onChange([...subjects, res.subject]);
-      setName(""); setSemTotal("");
+      setName(""); setOpenId(res.subject.id);
       flash("Subject added.");
     } catch (err) { setError(err.message); }
     finally { setSubmitting(false); }
   }
-
-  async function handleDelete(subjectId) {
-    if (!window.confirm("Delete this subject and all its attendance records?")) return;
+  async function handleDelete(s) {
+    if (!window.confirm(`Delete ${s.name} and all its attendance records?`)) return;
     setError(null);
-    try {
-      await deleteSubject(sectionId, subjectId);
-      onChange(subjects.filter((s) => s.id !== subjectId));
-    } catch (err) { setError(err.message); }
-  }
-
-  async function handleSemTotalBlur(subjectId, value) {
-    setError(null);
-    try {
-      const res = await updateSubject(sectionId, subjectId, {
-        semesterTotal: value === "" ? null : Number(value),
-      });
-      onChange(subjects.map((s) => s.id === subjectId ? res.subject : s));
-    } catch (err) { setError(err.message); }
+    try { await deleteSubject(sectionId, s.id); onChange(subjects.filter((x) => x.id !== s.id)); } catch (err) { setError(err.message); }
   }
 
   return (
-    <div className="surface admin__card">
-      <h3>Subjects</h3>
-      <div className="admin__list">
-        {subjects.length === 0 && <p className="text-ghost">No subjects yet.</p>}
+    <div className="surface admin__card admin__card--wide">
+      <div className="subj__top"><h3 style={{ flex: 1 }}>Subjects and teachers</h3>{!pasting && <button className="btn btn--ghost btn--sm" onClick={() => setPasting(true)}>Paste a list</button>}</div>
+      {pasting && <PasteSubjects sectionId={sectionId} setError={setError} onClose={() => setPasting(false)} onSaved={(r) => { onChange(r.subjects); setPasting(false); flash(`${r.added} added${r.updated ? `, ${r.updated} filled in` : ""}.`); }} />}
+      <div>
+        {subjects.length === 0 && <p className="text-ghost">No subjects yet. Paste your list, or upload the timetable from the Timetable page.</p>}
         {subjects.map((s) => (
-          <div key={s.id} className="admin__list-row">
-            <span className="admin__list-name">{s.name}</span>
-            <input type="number" className="admin__inline-input" placeholder="Sem total"
-              defaultValue={s.semesterTotal ?? ""}
-              onBlur={(e) => handleSemTotalBlur(s.id, e.target.value)}
-              title="Total lectures this semester" />
-            <button className="btn btn--ghost admin__delete-btn" onClick={() => handleDelete(s.id)}>✕</button>
+          <div key={s.id} className="subj">
+            <div className="subj__top">
+              <div><strong>{s.name}</strong><span>{[s.shortName, s.teacher && `${s.teacher}${s.teacherInitials ? ` (${s.teacherInitials})` : ""}`, s.semesterTotal && `${s.semesterTotal} lectures this semester`].filter(Boolean).join(", ") || "No teacher added"}</span></div>
+              <button className="btn btn--ghost btn--sm" aria-expanded={openId === s.id} onClick={() => setOpenId(openId === s.id ? null : s.id)}>{openId === s.id ? "Close" : "Edit"}</button>
+            </div>
+            {openId === s.id && <SubjectEdit sectionId={sectionId} subject={s} setError={setError} onDelete={() => handleDelete(s)} onSaved={(n) => { onChange(subjects.map((x) => (x.id === n.id ? n : x))); setOpenId(null); flash("Saved."); }} />}
           </div>
         ))}
       </div>
       <form onSubmit={handleAdd} className="admin__inline-form">
-        <input placeholder="Subject name" value={name}
-          onChange={(e) => setName(e.target.value)} required style={{ flex: 1 }} />
-        <input type="number" placeholder="Sem total" value={semTotal}
-          onChange={(e) => setSemTotal(e.target.value)} style={{ width: 90 }} />
+        <input placeholder="Subject name" aria-label="Subject name" value={name} onChange={(e) => setName(e.target.value)} required style={{ flex: 1 }} />
         <button className="btn btn--primary" type="submit" disabled={submitting}>Add</button>
       </form>
     </div>
+  );
+}
+
+function SubjectEdit({ sectionId, subject, setError, onSaved, onDelete }) {
+  const [f, setF] = useState({ name: subject.name, shortName: subject.shortName || "", teacher: subject.teacher || "", teacherInitials: subject.teacherInitials || "", semesterTotal: subject.semesterTotal ?? "" });
+  const [busy, setBusy] = useState(false);
+  async function save(e) {
+    e.preventDefault(); setBusy(true); setError(null);
+    try { onSaved((await updateSubject(sectionId, subject.id, { ...f, name: f.name.trim(), semesterTotal: f.semesterTotal === "" ? null : Number(f.semesterTotal) })).subject); }
+    catch (err) { setError(err.message); setBusy(false); }
+  }
+  const box = (key, label, extra) => <div className="field"><label htmlFor={`${key}-${subject.id}`}>{label}</label><input id={`${key}-${subject.id}`} value={f[key]} maxLength={100} onChange={(e) => setF({ ...f, [key]: e.target.value })} {...extra} /></div>;
+  return (
+    <form className="subj__edit" onSubmit={save}>
+      {box("name", "Name", { required: true })}{box("shortName", "Short form", { placeholder: "DBMS" })}{box("teacher", "Teacher")}{box("teacherInitials", "Teacher's initials", { placeholder: "AB" })}{box("semesterTotal", "Lectures this semester", { type: "number", min: 0 })}
+      <div className="row"><button className="btn btn--primary btn--sm" disabled={busy}>{busy ? "Saving…" : "Save"}</button><button type="button" className="btn btn--link" onClick={onDelete}>Delete subject</button></div>
+    </form>
+  );
+}
+
+function PasteSubjects({ sectionId, setError, onSaved, onClose }) {
+  const [text, setText] = useState("");
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const patch = (i, p) => setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  async function save(e) {
+    e.preventDefault(); setBusy(true); setError(null);
+    try { onSaved(await addSubjects(sectionId, rows)); } catch (err) { setError(err.message); setBusy(false); }
+  }
+  if (!rows) return (
+    <form className="sublist" onSubmit={(e) => { e.preventDefault(); setRows(readSubjectList(text)); }}>
+      <div className="field" style={{ margin: 0 }}><label htmlFor="paste">One subject on each line. The order of short form, name and teacher doesn't matter.</label>
+        <textarea id="paste" value={text} onChange={(e) => setText(e.target.value)} placeholder={"DBMS - Database Management Systems - Prof. Anita Bhosle (AB)\nOS - Operating Systems - Dr. Rohan Kulkarni (RK)"} /></div>
+      <div className="row"><button className="btn btn--primary btn--sm" disabled={!text.trim()}>Check the list</button><button type="button" className="btn btn--ghost btn--sm" onClick={onClose}>Cancel</button></div>
+    </form>
+  );
+  return (
+    <form className="sublist" onSubmit={save}>
+      <p>{rows.length ? "Fix anything that landed in the wrong box, then save." : "No subjects found in that text."}</p>
+      <div className="sublist__rows">
+        {rows.length > 0 && <div className="sublist__row sublist__head"><span>Subject</span><span>Short</span><span>Teacher</span><span>Initials</span><span /></div>}
+        {rows.map((r, i) => (
+          <div key={i} className="sublist__row">
+            {[["name", "Subject"], ["shortName", "Short form"], ["teacher", "Teacher"], ["teacherInitials", "Initials"]].map(([k, l]) => <input key={k} className="input" aria-label={`${l}, row ${i + 1}`} placeholder={l} value={r[k]} required={k === "name"} minLength={k === "name" ? 2 : undefined} maxLength={100} onChange={(e) => patch(i, { [k]: e.target.value })} />)}
+            <button type="button" className="btn btn--link" aria-label={`Remove ${r.name}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>
+          </div>
+        ))}
+      </div>
+      <div className="row"><button className="btn btn--primary btn--sm" disabled={busy || !rows.length}>{busy ? "Saving…" : `Save ${rows.length} ${rows.length === 1 ? "subject" : "subjects"}`}</button><button type="button" className="btn btn--ghost btn--sm" onClick={() => setRows(null)}>Back to the text</button></div>
+    </form>
   );
 }
 
@@ -275,6 +310,26 @@ function HolidaysCard({ sectionId, holidays, onChange, setError, flash }) {
 /* ── Batch manager ──────────────────────────────────────────── */
 function BatchManagerCard({ sectionId, members, onChange, setError, flash }) {
   const [saving, setSaving] = useState(null); // userId being saved
+  const [ranges, setRanges] = useState([1, 2, 3, 4].map((batch) => ({ batch, from: "", to: "" })));
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    getBatchRanges(sectionId).then((r) => {
+      if (r.ranges.length) setRanges([1, 2, 3, 4].flatMap((b) => { const mine = r.ranges.filter((x) => x.batch === b); return mine.length ? mine : [{ batch: b, from: "", to: "" }]; }));
+    }).catch(() => {});
+  }, [sectionId]);
+  const setRange = (i, p) => setRanges((prev) => prev.map((r, j) => (j === i ? { ...r, ...p } : r)));
+
+  async function sortByRoll(e) {
+    e.preventDefault(); setError(null); setResult(null);
+    const full = ranges.filter((r) => r.from !== "" && r.to !== "");
+    if (!full.length || ranges.some((r) => (r.from === "") !== (r.to === ""))) { setError("Fill in both roll numbers for each batch you use."); return; }
+    setSaving("ranges");
+    try {
+      const r = await saveBatchRanges(sectionId, full.map((x) => ({ from: Number(x.from), to: Number(x.to), batch: x.batch })));
+      setResult(r); onChange((await getSection(sectionId)).members || []);
+      flash(`${r.moved} ${r.moved === 1 ? "student" : "students"} moved.`);
+    } catch (err) { setError(err.message); } finally { setSaving(null); }
+  }
 
   async function handleBatchChange(userId, batchNumber) {
     setSaving(userId); setError(null);
@@ -292,8 +347,16 @@ function BatchManagerCard({ sectionId, members, onChange, setError, flash }) {
     <div className="surface admin__card admin__card--wide">
       <h3>Member batches</h3>
       <p className="text-ghost" style={{ fontSize: "0.85rem", marginBottom: 12 }}>
-        Assign each student to a lab batch. Batches determine which lab sessions they attend.
+        Type the roll numbers in each batch. Anyone who gets a roll number later is sorted too.
       </p>
+      <form onSubmit={sortByRoll}>
+        <div className="ranges">{ranges.map((r, i) => (
+          <div key={i}><span>Batch {r.batch}</span><input className="input" type="number" min="1" placeholder="1" aria-label={`Batch ${r.batch} from roll number`} value={r.from} onChange={(e) => setRange(i, { from: e.target.value })} /><span>to</span><input className="input" type="number" min="1" placeholder="20" aria-label={`Batch ${r.batch} to roll number`} value={r.to} onChange={(e) => setRange(i, { to: e.target.value })} /></div>
+        ))}</div>
+        <button className="btn btn--primary btn--sm" style={{ marginTop: 8 }} disabled={saving === "ranges"}>{saving === "ranges" ? "Sorting…" : "Sort by roll number"}</button>
+      </form>
+      {result?.notCovered.length > 0 && <p className="text-caution">Not sorted, since {result.notCovered.length === 1 ? "this student has" : "these students have"} no roll number or one outside the ranges: {result.notCovered.map((m) => m.name).join(", ")}.</p>}
+      <p className="hint">Or change one person at a time:</p>
       <div className="admin__batch-grid">
         {members.map((m) => (
           <div key={m.userId} className="admin__batch-row">

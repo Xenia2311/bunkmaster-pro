@@ -116,7 +116,7 @@ export default function Cancellations() {
                 {pending.map((c) => (
                   <div key={c.id} className="surface cancellations__item">
                     <div className="cancellations__item-main">
-                      <div className="cancellations__item-title">{c.subject.name}</div>
+                      <div className="cancellations__item-title">{c.subject.name}{c.batchNumber ? `, batch ${c.batchNumber}` : ""}</div>
                       <div className="eyebrow">
                         {safeFormatDate(c.date)} · Slot {c.timetableSlot.slotIndex + 1} ({DAY_NAMES[c.timetableSlot.dayOfWeek]}) · {TIME_SLOTS[c.timetableSlot.slotIndex]}
                       </div>
@@ -186,7 +186,7 @@ export default function Cancellations() {
                 {resolved.map((c) => (
                   <div key={c.id} className="surface cancellations__item cancellations__item--resolved">
                     <div className="cancellations__item-main">
-                      <div className="cancellations__item-title">{c.subject.name}</div>
+                      <div className="cancellations__item-title">{c.subject.name}{c.batchNumber ? `, batch ${c.batchNumber}` : ""}</div>
                       <div className="eyebrow">
                         Was {safeFormatDate(c.date)} →
                         now <span className="text-go">{safeFormatDate(c.rescheduledDate)}</span>

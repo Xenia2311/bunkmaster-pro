@@ -124,6 +124,7 @@ router.get("/me", requireAuth, async (req, res, next) => {
         role:        m.role,
         batchNumber: m.batchNumber,
         rollNumber:  m.rollNumber ?? null,
+        targetPercent: m.targetPercent,
       })),
     });
   } catch (err) {

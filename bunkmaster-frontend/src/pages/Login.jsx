@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { ApiError } from "../api/client";
 import Welcome from "../components/Welcome";
+import "../components/Everyday.css";
 
 export default function Login() {
   const { login } = useAuth();
@@ -42,6 +43,7 @@ export default function Login() {
             <input id="password" type="password" value={password}
               onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
           </div>
+          <Link className="auth-card__forgot" to="/forgot-password">Forgot password?</Link>
           <button type="submit" className="btn btn--primary btn--block" disabled={loading}>
             {loading ? "Logging in…" : "Log in"}
           </button>

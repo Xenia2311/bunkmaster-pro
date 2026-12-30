@@ -346,7 +346,7 @@ router.delete("/:cancellationId", requireAuth, requireSectionRole(["cr", "sr"]),
     if (c.timetableSlot.labSlots.some((l) => l.isLabPair && l.subjectId === c.subjectId)) {
       const second = await prisma.cancellation.findFirst({
         where: {
-          sectionId, date: c.date, subjectId: c.subjectId, status: "cancelled",
+          sectionId, date: c.date, subjectId: c.subjectId, status: "cancelled", batchNumber: c.batchNumber,
           timetableSlot: { dayOfWeek: c.timetableSlot.dayOfWeek, slotIndex: c.timetableSlot.slotIndex + 1 },
         },
       });

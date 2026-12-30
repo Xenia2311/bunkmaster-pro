@@ -7,6 +7,8 @@ const { generateJoinCode } = require("../utils/joinCode");
 const { sectionDisplayName } = require("../utils/sectionName");
 const { joins } = require("../middleware/limits");
 const { today, dateOnly } = require("../utils/attendanceSync");
+const { batchForRoll } = require("../utils/batchRanges");
+const { giveOneTimePassword } = require("./passwordReset");
 
 const router = express.Router();
 
@@ -244,25 +246,35 @@ async function isLastRep(sectionId, userId) {
 
 /**
  * PATCH /sections/:sectionId/me
- * Any member: change your own lab batch. Role and roll number stay with the CR.
+ * Any member: change your own lab batch or attendance target. Role and roll number stay with the CR.
  */
 router.patch(
   "/:sectionId/me",
   requireAuth,
   requireSectionRole(null),
-  [body("batchNumber").isInt({ min: 1, max: 4 }).withMessage("batch must be 1 to 4").toInt()],
+  [
+    body("batchNumber").optional().isInt({ min: 1, max: 4 }).withMessage("Batch must be 1 to 4.").toInt(),
+    body("targetPercent").optional().isInt({ min: 0, max: 100 }).withMessage("Target must be between 0 and 100.").toInt(),
+  ],
   async (req, res, next) => {
     try {
       const errors = validationResult(req);
-      if (!errors.isEmpty()) return res.status(400).json({ error: "Batch must be 1 to 4." });
+      if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+      const { batchNumber, targetPercent } = req.body;
       const updated = await prisma.sectionMembership.update({
         where: { id: req.membership.id },
-        data: { batchNumber: req.body.batchNumber },
+        data: { ...(batchNumber !== undefined ? { batchNumber } : {}), ...(targetPercent !== undefined ? { targetPercent } : {}) },
       });
-      res.json({ batchNumber: updated.batchNumber });
+      res.json({ batchNumber: updated.batchNumber, targetPercent: updated.targetPercent });
     } catch (err) { next(err); }
   }
 );
+
+/**
+ * POST /sections/:sectionId/members/:userId/reset-password
+ * CR/SR: a one-time password for a classmate who is locked out.
+ */
+router.post("/:sectionId/members/:userId/reset-password", requireAuth, requireSectionRole(["cr", "sr"]), giveOneTimePassword);
 
 /**
  * DELETE /sections/:sectionId/members/:userId
@@ -310,8 +322,13 @@ router.patch(
         return res.status(400).json({ error: "Validation failed", details: errors.array() });
       }
 
-      const { role, batchNumber, rollNumber } = req.body;
+      const { role, rollNumber } = req.body;
+      let { batchNumber } = req.body;
       const { sectionId, userId } = req.params;
+      if (rollNumber && batchNumber === undefined) {
+        const s = await prisma.section.findUnique({ where: { id: sectionId }, select: { batchRanges: true } });
+        batchNumber = batchForRoll(s?.batchRanges, rollNumber);
+      }
 
       const membership = await prisma.sectionMembership.findUnique({
         where: { userId_sectionId: { userId, sectionId } },

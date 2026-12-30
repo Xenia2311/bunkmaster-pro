@@ -5,9 +5,14 @@ import { getTimetable } from "../api/timetable";
 import { listCancellations } from "../api/cancellations";
 import { listHolidays } from "../api/holidays";
 import { todayISO, formatFriendlyDate, shiftDate, timetableDayOfWeek, TIME_SLOTS } from "../utils/dates";
+import { flagMark, listFlags } from "../api/everyday";
+import { Link } from "react-router-dom";
+import DayChange from "../components/DayChange";
+import FlagList from "../components/FlagList";
 import { Pen, Title } from "../components/motion";
 import "../styles/page.css";
 import "./Today.css";
+import "../components/Everyday.css";
 
 const STATUS_META = {
   attended:         { label: "Attended",  cls: "today__badge--go"     },
@@ -31,15 +36,20 @@ function sortMembers(members) {
 }
 
 export default function Today() {
-  const { activeSectionId, isClassAdmin, activeMembership } = useAuth();
+  const { activeSectionId, isClassAdmin } = useAuth();
   const today = todayISO();
-  const myBatch = activeMembership?.batchNumber || 1;
 
   const [date, setDate]       = useState(today);
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState(null);
   const [updatingId, setUpdatingId] = useState(null);
+
+  const [changing, setChanging] = useState(false);
+  const [notice, setNotice]   = useState(null);
+  const [flags, setFlags]     = useState([]);
+  const [flagging, setFlagging] = useState(null); // { id, note }
+  const [round, setRound]     = useState(0); // reloads the CR view after a change
 
   // CR mode
   const [crMode, setCrMode]       = useState(false);
@@ -65,6 +75,25 @@ export default function Today() {
 
   useEffect(() => { load(); }, [load]);
 
+  useEffect(() => {
+    if (!isClassAdmin || !activeSectionId) { setFlags([]); return; }
+    listFlags(activeSectionId).then((r) => setFlags(r.flags)).catch(() => {});
+  }, [isClassAdmin, activeSectionId]);
+
+  async function sendFlag(e, r) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await flagMark(activeSectionId, r.id, flagging.note.trim());
+      setRecords((prev) => prev.map((x) => (x.id === r.id ? { ...x, flag: res.flag } : x)));
+      setFlagging(null);
+    } catch (err) { setError(err.message); }
+  }
+  function changed(message) {
+    setChanging(false); setNotice(message); setTimeout(() => setNotice(null), 6000);
+    load(); setRound((n) => n + 1);
+  }
+
   // Load CR data: timetable + cancellations + holiday check
   useEffect(() => {
     if (!crMode || !activeSectionId) return undefined;
@@ -89,14 +118,13 @@ export default function Today() {
       setHolidayName(holiday?.name || "");
     }).catch((err) => { if (!stale) setError(err.message); });
     return () => { stale = true; };
-  }, [crMode, activeSectionId, date]);
+  }, [crMode, activeSectionId, date, round]);
 
   const dayOfWeek = timetableDayOfWeek(date);
 
-  // Cancellation set: "slotId|subjectId" pairs — so per-subject cancellation works
-  const cancelledPairs = new Set(
-    cancelled.map((c) => `${c.timetableSlot?.id}|${c.subject?.id}`).filter(Boolean)
-  );
+  // A lab can be cancelled for one batch while the others still have it
+  const isOff = (slotId, subjectId, batch = null) =>
+    cancelled.some((c) => c.timetableSlot?.id === slotId && c.subject?.id === subjectId && (!c.batchNumber || c.batchNumber === batch));
 
   /**
    * Build effective slots for CR attendance.
@@ -124,8 +152,7 @@ export default function Today() {
     for (const slot of daySlots) {
       // Lecture
       if (slot.subject) {
-        const pair = `${slot.id}|${slot.subject.id}`;
-        if (!cancelledPairs.has(pair)) {
+        if (!isOff(slot.id, slot.subject.id)) {
           result.push({
             type:        "lecture",
             slot,
@@ -143,8 +170,7 @@ export default function Today() {
           const contKey = `${slot.slotIndex}-${labSlot.batchNumber}`;
           if (continuationKeys.has(contKey)) continue; // skip continuation
 
-          const pair = `${slot.id}|${labSlot.subject.id}`;
-          if (cancelledPairs.has(pair)) {
+          if (isOff(slot.id, labSlot.subject.id, labSlot.batchNumber)) {
             if (labSlot.isLabPair) continuationKeys.add(`${slot.slotIndex + 1}-${labSlot.batchNumber}`);
             continue;
           }
@@ -243,7 +269,7 @@ export default function Today() {
   }
 
   const isToday = date === today;
-  const cancelledCount = cancelledPairs.size;
+  const cancelledCount = cancelled.filter((c) => !c.isSecondHour).length;
 
   return (
     <div className="app-shell">
@@ -269,6 +295,7 @@ export default function Today() {
             disabled={isToday}
             style={{ opacity: isToday ? 0.35 : 1, cursor: isToday ? "not-allowed" : "pointer" }}
           >Next</button>
+          {isClassAdmin && !changing && <button className="btn btn--ghost btn--sm" onClick={() => setChanging(true)}>Something changed?</button>}
           {isClassAdmin && (
             <button
               className={`btn btn--sm ${crMode ? "btn--caution" : "btn--primary"}`}
@@ -282,6 +309,10 @@ export default function Today() {
 
       {error       && <div className="error-banner">{error}</div>}
       {saveSuccess && <div className="success-banner">Attendance saved.</div>}
+
+      {notice      && <div className="success-banner" role="status">{notice}</div>}
+      {changing && <DayChange sectionId={activeSectionId} startDate={date} onDone={changed} onClose={() => setChanging(false)} />}
+      {isClassAdmin && <FlagList sectionId={activeSectionId} flags={flags} onError={setError} onSettled={(id) => { setFlags((p) => p.filter((f) => f.id !== id)); load(); setRound((n) => n + 1); }} />}
 
       {/* ── Student self-check-in ── */}
       {!crMode && (
@@ -302,12 +333,19 @@ export default function Today() {
                     <div className="today-row__subject">{r.subject.name}
                       {r.status === "attended" && <Pen mark="tick" color="green" width={7} />}
                       {r.status === "missed" && <Pen mark="cross" color="red" width={7} />}</div>
-                    <div className="eyebrow today-row__slot">
-                      {r.slotIndex !== null ? TIME_SLOTS[r.slotIndex] : "—"}
+                    <div className="today-row__meta">
+                      <b>{r.slotIndex !== null ? TIME_SLOTS[r.slotIndex] : r.extra?.startTime || "Extra lecture"}</b>
+                      {[r.extra?.startTime && "extra lecture", r.extra?.online && "online", r.teacher, r.room].filter(Boolean).map((x) => `, ${x}`)}
                       {r.markedByCR && <span className="today__cr-badge">CR</span>}
                     </div>
                   </div>
                   <div className="today-row__right">
+                    {isReadOnly && r.markedByCR && ["attended", "missed"].includes(r.status) && (
+                      r.flag?.status === "open" ? <span className="text-caution">Sent to your CR</span>
+                        : r.flag?.status === "accepted" ? <span className="text-go">Corrected by your CR</span>
+                          : r.flag?.status === "declined" ? <span className="text-ghost">Checked, your CR kept it</span>
+                            : <button className="btn btn--link" onClick={() => setFlagging(flagging?.id === r.id ? null : { id: r.id, note: "" })}>This is wrong</button>
+                    )}
                     {isReadOnly || r.status === "cancelled" ? (
                       <span className={`today__badge ${meta.cls}`}>{meta.label}</span>
                     ) : (
@@ -325,6 +363,12 @@ export default function Today() {
                       </div>
                     )}
                   </div>
+                  {flagging?.id === r.id && (
+                    <form className="today-row__flag" onSubmit={(e) => sendFlag(e, r)}>
+                      <input className="input" autoFocus maxLength={300} aria-label="What happened?" placeholder="What happened? (optional)" value={flagging.note} onChange={(e) => setFlagging({ id: r.id, note: e.target.value })} />
+                      <button className="btn btn--primary btn--sm">Tell my CR</button>
+                    </form>
+                  )}
                 </div>
               );
             })}
@@ -341,7 +385,7 @@ export default function Today() {
               <p>No classes to mark for this day.</p>
             </div>
           ) : dayOfWeek === null ? (
-            <div className="surface today-empty"><h3>Weekend</h3><p>No classes on weekends.</p></div>
+            <div className="surface today-empty"><h3>Weekend</h3><p>The timetable has no classes today. Had an extra one? <Link to="/extra-lectures">Mark it on Extra lectures</Link>.</p></div>
           ) : effectiveSlots.length === 0 ? (
             <div className="surface today-empty">
               <h3>No lectures to mark</h3>

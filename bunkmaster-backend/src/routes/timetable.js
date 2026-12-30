@@ -15,9 +15,9 @@ router.get("/", requireAuth, requireSectionRole(null), async (req, res, next) =>
     const slots = await prisma.timetableSlot.findMany({
       where: { sectionId: req.params.sectionId },
       include: {
-        subject: { select: { id: true, name: true } },
+        subject: { select: { id: true, name: true, shortName: true, teacher: true } },
         labSlots: {
-          include: { subject: { select: { id: true, name: true } } },
+          include: { subject: { select: { id: true, name: true, shortName: true, teacher: true } } },
         },
       },
       orderBy: [{ dayOfWeek: "asc" }, { slotIndex: "asc" }],
@@ -95,15 +95,17 @@ router.put(
       const updated = await prisma.$transaction(async (tx) => {
         const updatedSlot = await tx.timetableSlot.update({
           where: { id: slot.id },
-          data: { ...(subjectId !== undefined ? { subjectId } : {}) },
+          // A different subject means the old teacher and room no longer apply
+          data: { ...(subjectId !== undefined ? { subjectId, ...(subjectId !== slot.subjectId ? { teacher: null, room: null } : {}) } : {}) },
         });
 
         if (labAssignments) {
+          const before = new Map((await tx.timetableLabSlot.findMany({ where: { timetableSlotId: slot.id } })).map((l) => [l.batchNumber, l.subjectId]));
           for (const la of labAssignments) {
             await tx.timetableLabSlot.upsert({
              where: { timetableSlotId_batchNumber: { timetableSlotId: slot.id, batchNumber: la.batchNumber } },
              update: {
-             ...(la.subjectId !== undefined ? { subjectId: la.subjectId } : {}),
+             ...(la.subjectId !== undefined ? { subjectId: la.subjectId, ...(la.subjectId !== before.get(la.batchNumber) ? { teacher: null, room: null } : {}) } : {}),
              ...(la.isLabPair !== undefined ? { isLabPair: la.isLabPair } : {}),
              },
              create: {

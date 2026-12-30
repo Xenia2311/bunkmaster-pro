@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { getMembers, getReport, catchupAttendance } from "../api/attendance";
 import { removeMember, updateMember } from "../api/sections";
+import { giveOneTimePassword } from "../api/everyday";
+import "../components/Everyday.css";
 import { todayISO } from "../utils/dates";
 import { Title } from "../components/motion";
 import "../styles/page.css";
@@ -28,12 +30,13 @@ function sortMembers(members) {
 }
 
 export default function Members() {
-  const { activeSectionId, isClassAdmin, user, refreshMe } = useAuth();
+  const { activeSectionId, isClassAdmin, user, refreshMe, activeMembership } = useAuth();
 
   const [tab, setTab]         = useState("directory");
   const [members, setMembers] = useState([]);
   const [report, setReport]   = useState(null);
-  const [target, setTarget]   = useState(75);
+  const [target, setTarget]   = useState(activeMembership?.targetPercent ?? 75);
+  const [once, setOnce]       = useState(null); // { name, temporaryPassword }
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState(null);
   const [success, setSuccess] = useState(null);
@@ -101,6 +104,12 @@ export default function Members() {
     } catch (err) { setError(err.message); }
   }
 
+  async function handleReset(m) {
+    if (!window.confirm(`Give ${m.name} a one-time password? Their current password stops working and they're logged out everywhere.`)) return;
+    setError(null); setOnce(null);
+    try { setOnce(await giveOneTimePassword(activeSectionId, m.userId)); window.scrollTo({ top: 0, behavior: "smooth" }); } catch (err) { setError(err.message); }
+  }
+
   async function handleCatchup() {
     if (!catchupFor || !catchupFrom || !catchupTo) return;
     setCatchupLoading(true); setError(null); setSuccess(null);
@@ -142,6 +151,13 @@ export default function Members() {
 
       {error   && <div className="error-banner">{error}</div>}
       {success && <div className="success-banner">{success}</div>}
+
+      {once && (
+        <div className="surface once" role="status">
+          <div><p>One-time password for {once.name}</p><code>{once.temporaryPassword}</code><p className="hint">Send it to them privately. They choose their own as soon as they log in. It won't be shown again.</p></div>
+          <div className="row"><button className="btn btn--primary btn--sm" onClick={() => navigator.clipboard?.writeText(once.temporaryPassword).then(() => setSuccess("Password copied."), () => setError("Couldn't copy it. Select it and copy by hand."))}>Copy</button><button className="btn btn--ghost btn--sm" onClick={() => setOnce(null)}>Done</button></div>
+        </div>
+      )}
 
       {/* ── Catchup panel ── */}
       {catchupFor && (
@@ -228,6 +244,9 @@ export default function Members() {
                       <span className={`stat-pill ${pct >= target ? "stat-pill--go" : "stat-pill--signal"}`}>
                         {pct}%
                       </span>
+                    )}
+                    {isClassAdmin && m.role === "student" && m.userId !== user.id && (
+                      <button className="btn btn--ghost btn--sm" onClick={() => handleReset(m)}>Reset password</button>
                     )}
                     {isClassAdmin && m.userId !== user.id && (
                       <button className="btn btn--ghost btn--sm" onClick={() => handleRemove(m)} title="Remove from class" aria-label={`Remove ${m.name}`}>✕</button>

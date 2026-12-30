@@ -4,8 +4,8 @@ export function listExtraLectures(sectionId) {
   return api.get(`/sections/${sectionId}/extra-lectures`);
 }
 
-export function createExtraLecture(sectionId, { date, subjectId, reason, attendance }) {
-  return api.post(`/sections/${sectionId}/extra-lectures`, { date, subjectId, reason, attendance });
+export function createExtraLecture(sectionId, body) {
+  return api.post(`/sections/${sectionId}/extra-lectures`, body);
 }
 
 export function updateExtraLectureAttendance(sectionId, extraLectureId, { recordId, status }) {

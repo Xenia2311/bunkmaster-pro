@@ -19,8 +19,8 @@ function greyOf(canvas) {
   canvas.width = 1; canvas.height = 1;
   return { W, H, grey };
 }
-function fromPicture(img) {
-  const W = sizeFor(img.width), H = Math.round((img.height * W) / img.width), canvas = createCanvas(W, H), ctx = canvas.getContext("2d");
+function fromPicture(img, width) {
+  const W = width || sizeFor(img.width), H = Math.round((img.height * W) / img.width), canvas = createCanvas(W, H), ctx = canvas.getContext("2d");
   ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.drawImage(img, 0, 0, W, H);
   if (img.getContext) { img.width = 1; img.height = 1; }
   return greyOf(canvas);

@@ -2,7 +2,7 @@ const express = require("express");
 const { body, validationResult } = require("express-validator");
 const prisma = require("../utils/prisma");
 const { requireAuth, requireSectionRole } = require("../middleware/auth");
-const { dateOnly } = require("../utils/attendanceSync");
+const { dateOnly, syncAttendanceForSection } = require("../utils/attendanceSync");
 
 const router = express.Router({ mergeParams: true });
 
@@ -27,11 +27,7 @@ router.get("/", requireAuth, requireSectionRole(null), async (req, res, next) =>
     const extrasWithAttendance = await Promise.all(
       extras.map(async (extra) => {
         const records = await prisma.attendanceRecord.findMany({
-          where: {
-            subjectId:       extra.subjectId,
-            date:            extra.date,
-            timetableSlotId: null,
-          },
+          where: { extraLectureId: extra.id },
           include: {
             user: { select: { id: true, name: true } },
           },
@@ -69,11 +65,15 @@ router.get("/", requireAuth, requireSectionRole(null), async (req, res, next) =>
           date:        extra.date,
           subject:     extra.subject,
           reason:      extra.reason,
+          startTime:   extra.startTime,
+          online:      extra.online,
+          batchNumber: extra.batchNumber,
           createdBy:   extra.createdBy,
           attendance,
           summary: {
             total:    attendance.length,
             attended,
+            unmarked: attendance.filter((r) => r.status === "not_yet_occurred").length,
             missed:   attendance.filter((r) => r.status === "missed").length,
           },
         };
@@ -97,7 +97,12 @@ router.post(
     body("date").isISO8601().withMessage("date must be YYYY-MM-DD"),
     body("subjectId").isString().notEmpty(),
     body("reason").optional().isString(),
-    body("attendance").isArray({ min: 1 }),
+    body("startTime").optional({ values: "falsy" }).matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage("The time must look like 18:00."),
+    body("online").optional().isBoolean().toBoolean(),
+    body("batchNumber").optional({ values: "falsy" }).isInt({ min: 1, max: 4 }).withMessage("Batches are 1 to 4.").toInt(),
+    body("notify").optional().isBoolean().toBoolean(),
+    // Leave attendance out to schedule a lecture and mark it later
+    body("attendance").optional().isArray(),
     body("attendance.*.userId").isString().notEmpty(),
     body("attendance.*.status").isIn(["attended", "missed"]),
   ],
@@ -105,10 +110,11 @@ router.post(
     try {
       const errors = validationResult(req);
       if (!errors.isEmpty()) {
-        return res.status(400).json({ error: "Validation failed", details: errors.array() });
+        return res.status(400).json({ error: errors.array()[0].msg === "Invalid value" ? "Validation failed" : errors.array()[0].msg, details: errors.array() });
       }
 
-      const { date, subjectId, reason, attendance } = req.body;
+      const { date, subjectId, reason, online = false, notify, attendance = [] } = req.body;
+      const startTime = req.body.startTime || null, batchNumber = req.body.batchNumber || null;
       const sectionId  = req.params.sectionId;
       const targetDate = dateOnly(date);
 
@@ -117,25 +123,29 @@ router.post(
 
       const memberIds = new Set(
         (await prisma.sectionMembership.findMany({
-          where: { sectionId }, select: { userId: true },
+          where: { sectionId, ...(batchNumber ? { batchNumber } : {}) }, select: { userId: true },
         })).map((m) => m.userId)
       );
       const invalid = attendance.filter((a) => !memberIds.has(a.userId));
       if (invalid.length > 0) {
-        return res.status(400).json({ error: "Some userIds are not members of this section" });
+        return res.status(400).json({ error: batchNumber ? `Some of these students aren't in batch ${batchNumber}.` : "Some userIds are not members of this section" });
       }
 
-      // Upsert the extra lecture record
-      const extra = await prisma.extraLecture.upsert({
-        where:  { sectionId_subjectId_date: { sectionId, subjectId, date: targetDate } },
-        update: { reason: reason || null },
-        create: { sectionId, subjectId, date: targetDate, reason: reason || null, createdById: req.user.id },
-      });
+      // The same subject at the same time is the same lecture, saved again
+      const same = await prisma.extraLecture.findFirst({ where: { sectionId, subjectId, date: targetDate, startTime, batchNumber } });
+      const extra = same
+        ? await prisma.extraLecture.update({ where: { id: same.id }, data: { reason: reason || null, online } })
+        : await prisma.extraLecture.create({ data: { sectionId, subjectId, date: targetDate, startTime, online, batchNumber, reason: reason || null, createdById: req.user.id } });
+      if (notify && !same) {
+        const day = targetDate.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+        await prisma.announcement.create({ data: { sectionId, type: "notice", date: targetDate, createdById: req.user.id, title: `Extra ${online ? "online " : ""}lecture: ${subject.name}, ${day}${startTime ? ` at ${startTime}` : ""}`.slice(0, 200), body: [batchNumber ? `Batch ${batchNumber} only.` : "", reason || ""].filter(Boolean).join(" ") || null } });
+      }
+      // Everyone it applies to gets it on their Today page
+      await syncAttendanceForSection(sectionId, targetDate, targetDate);
 
-      // Find existing records for this extra lecture
       const existing = await prisma.attendanceRecord.findMany({
-        where: { subjectId, date: targetDate, timetableSlotId: null },
-        select: { id: true, userId: true, status: true },
+        where: { extraLectureId: extra.id },
+        select: { id: true, userId: true, status: true, markedByCR: true },
       });
       const existingMap = new Map(existing.map((r) => [r.userId, r]));
 
@@ -146,7 +156,7 @@ router.post(
       for (const entry of attendance) {
         const rec = existingMap.get(entry.userId);
         if (rec) {
-          if (rec.status !== entry.status) {
+          if (rec.status !== entry.status || !rec.markedByCR) {
             toUpdate.push({ id: rec.id, status: entry.status });
           }
         } else {
@@ -154,7 +164,7 @@ router.post(
             userId:          entry.userId,
             subjectId,
             date:            targetDate,
-            timetableSlotId: null,
+            extraLectureId:  extra.id,
             status:          entry.status,
             markedByCR:      true,
           });
@@ -223,7 +233,7 @@ router.patch(
 
       // Only records that belong to this extra lecture
       const record = await prisma.attendanceRecord.findFirst({
-        where: { id: recordId, subjectId: extra.subjectId, date: extra.date, timetableSlotId: null },
+        where: { id: recordId, extraLectureId: extra.id },
       });
       if (!record) return res.status(404).json({ error: "Attendance record not found" });
 
@@ -252,9 +262,7 @@ router.delete(
       });
       if (!extra) return res.status(404).json({ error: "Extra lecture not found" });
 
-      await prisma.attendanceRecord.deleteMany({
-        where: { subjectId: extra.subjectId, date: extra.date, timetableSlotId: null },
-      });
+      await prisma.attendanceRecord.deleteMany({ where: { extraLectureId: extra.id } });
       await prisma.extraLecture.delete({ where: { id: extra.id } });
 
       res.json({ success: true });

@@ -184,7 +184,8 @@ async function drain() {
   if (busy) return;
   busy = true;
   while (queue.length) {
-    const { id, combined } = queue.shift();
+    const { id, combined, task } = queue.shift();
+    if (task) { await task().catch((e) => console.error("Timetable:", e)); continue; }
     try { await (combined ? processCombined(id) : processDocument(id)); } catch (err) {
       console.error("Processing failed for document", id, err);
       await (combined ? failCombined : fail)(id, "Something went wrong while reading this file. Try uploading it again.").catch(() => {});
@@ -194,6 +195,22 @@ async function drain() {
 }
 function enqueue(id, combined = false) { queue.push({ id, combined }); drain(); }
 
+/** A timetable: not stored, just read. Waits its turn behind files being read. */
+function readTimetableUpload(buffer, inner) {
+  return new Promise((resolve) => {
+    queue.push({ task: async () => {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bm-"));
+      try {
+        const file = path.join(dir, "upload");
+        await fs.writeFile(file, buffer);
+        resolve(await runStep(file, `timetable:${inner}`, dir));
+      } catch (e) { console.error("Timetable:", e); resolve({ ok: false, error: "This timetable couldn't be read. Try again." }); }
+      finally { await fs.rm(dir, { recursive: true, force: true }); }
+    } });
+    drain();
+  });
+}
+
 /** After a restart, pick up files that were still being read */
 async function resumeProcessing() {
   const docs = await prisma.studyDocument.findMany({ where: { status: "processing" }, select: { id: true }, orderBy: { createdAt: "asc" } });
@@ -201,4 +218,4 @@ async function resumeProcessing() {
   const combined = await prisma.combinedFile.findMany({ where: { status: "processing" }, select: { id: true }, orderBy: { createdAt: "asc" } });
   combined.forEach((d) => enqueue(d.id, true));
 }
-module.exports = { runWorker, enqueue, resumeProcessing };
+module.exports = { runWorker, readTimetableUpload, enqueue, resumeProcessing };

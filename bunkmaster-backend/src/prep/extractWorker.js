@@ -46,14 +46,17 @@ require("v8").setFlagsFromString("--expose_gc");
 const gc = require("vm").runInNewContext("gc");
 
 let ocrWorker = null;
-async function ocr(clean) {
-  const { headerWithoutLines, toImage } = require("./cleanScan");
+async function startOcr() {
   if (!ocrWorker) {
     const { createWorker } = require("tesseract.js");
     const data = path.dirname(require.resolve("@tesseract.js-data/eng/package.json"));
     ocrWorker = await createWorker("eng", 1, { langPath: path.join(data, "4.0.0_best_int"), gzip: true, cacheMethod: "none", errorHandler: () => {} });
     await ocrWorker.setParameters({ preserve_interword_spaces: "1", tessedit_pageseg_mode: "4" });
   }
+}
+async function ocr(clean) {
+  const { headerWithoutLines, toImage } = require("./cleanScan");
+  await startOcr();
   const image = toImage(clean);
   gc();
   const { data } = await ocrWorker.recognize(image, { rotateAuto: true });
@@ -143,6 +146,70 @@ async function readScans() {
   return { pages, confidence: lowest };
 }
 
+/** A timetable needs to know where each word sits, so it is read in its own way */
+async function readTimetableFile(buffer, inner) {
+  const { fromPicture, cleanScan, toImage } = require("./cleanScan");
+  const { tiltOf, rotated, findCells, withoutLines, enlarged } = require("./gridCells");
+  const { readTimetable } = require("./readTimetable");
+  const { createCanvas, loadImage } = require("@napi-rs/canvas");
+  const WIDTH = Number(process.env.TIMETABLE_WIDTH || 2200);
+
+  const read = async (picture, words) => {
+    let page = cleanScan(fromPicture(picture, WIDTH));
+    const tilt = words ? 0 : tiltOf(page);
+    if (tilt) page = rotated(page, tilt);
+    const { cells, mask } = findCells(page);
+    if (!words) {
+      const image = toImage(withoutLines(page, mask));
+      gc();
+      await startOcr();
+      await ocrWorker.setParameters({ tessedit_pageseg_mode: "11" }); // words anywhere on the page
+      const { data } = await ocrWorker.recognize(image, {}, { text: false, blocks: true });
+      words = (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))).filter((w) => w.text.trim() && w.confidence > 20)
+        .map((w) => ({ text: w.text.trim(), x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 }));
+      // Lab rows are often squeezed into a sliver each: read those one at a time
+      await ocrWorker.setParameters({ tessedit_pageseg_mode: "7" });
+      for (const c of cells.filter((x) => x.y1 - x.y0 < 46 && x.y1 - x.y0 >= 14 && x.x1 - x.x0 > 60).slice(0, 90)) {
+        const mine = words.filter((w) => { const x = (w.x0 + w.x1) / 2, y = (w.y0 + w.y1) / 2; return x > c.x0 && x < c.x1 && y > c.y0 - 4 && y < c.y1 + 4; });
+        if (!mine.length || mine.some((w) => /\d\s*[:.]\s*\d\d/.test(w.text))) continue;
+        const k = Math.min(4, 60 / (c.y1 - c.y0)), r = await ocrWorker.recognize(toImage(enlarged(page, c, k)), {}, { text: false, blocks: true });
+        const again = (r.data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))).filter((w) => /[A-Za-z0-9]/.test(w.text))
+          .map((w) => ({ text: w.text.trim(), x0: c.x0 + (w.bbox.x0 - 16) / k, x1: c.x0 + (w.bbox.x1 - 16) / k, y0: c.y0 + 2, y1: c.y1 - 2 }));
+        if (again.length) words = [...words.filter((w) => !mine.includes(w)), ...again];
+      }
+    }
+    if (process.env.TIMETABLE_DEBUG) fs.writeFileSync(process.env.TIMETABLE_DEBUG, JSON.stringify({ cells, words }));
+    return readTimetable({ boxes: cells, words });
+  };
+
+  if (inner === "image") return { tables: [{ page: 1, ...(await read(await loadImage(buffer))) }] };
+  if (inner !== "pdf") throw new UserError("Upload the timetable as a photo (JPG, PNG) or a PDF.");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const root = path.dirname(require.resolve("pdfjs-dist/package.json"));
+  let doc;
+  try {
+    doc = await pdfjs.getDocument({ data: new Uint8Array(buffer), verbosity: 0, isEvalSupported: false, useSystemFonts: false, standardFontDataUrl: path.join(root, "standard_fonts") + "/", cMapUrl: path.join(root, "cmaps") + "/", cMapPacked: true }).promise;
+  } catch (e) { throw new UserError(e?.name === "PasswordException" ? "This PDF is locked with a password. Remove the password and upload it again." : "This PDF could not be opened. Try exporting it again."); }
+  if (doc.numPages > 12) throw new UserError("This PDF has more than 12 pages. Upload only the page with your class's timetable.");
+  const tables = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n), base = page.getViewport({ scale: 1 }), viewport = page.getViewport({ scale: WIDTH / base.width });
+    const items = (await page.getTextContent()).items.filter((i) => i.str?.trim());
+    // Split each run of text into words, sharing its width out by letters
+    const words = items.reduce((a, i) => a + i.str.length, 0) < 40 ? null : items.flatMap((i) => {
+      const [x, y] = viewport.convertToViewportPoint(i.transform[4], i.transform[5]), h = Math.hypot(i.transform[2], i.transform[3]) * viewport.scale, w = (i.width * viewport.scale) / i.str.length;
+      return [...i.str.matchAll(/\S+/g)].map((m) => ({ text: m[0], x0: x + m.index * w, x1: x + (m.index + m[0].length) * w, y0: y - h * 0.8, y1: y + h * 0.2 }));
+    });
+    const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height)), ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise; page.cleanup();
+    const heading = itemsToLines(items).slice(0, 5).join("  ").slice(0, 160);
+    tables.push({ page: n, heading, ...(await read(canvas, words)) });
+    gc(); progress({ read: n, total: doc.numPages });
+  }
+  return { tables };
+}
+
 async function openZip(buffer) {
   const zip = await require("jszip").loadAsync(buffer);
   let total = 0;
@@ -155,6 +222,7 @@ const decode = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&qu
 
 async function extract(file, type) {
   if (type === "scans") return readScans();
+  if (type.startsWith("timetable:")) return readTimetableFile(fs.readFileSync(file), type.slice(10));
   if (type === "pdf") return readPdf(fs.readFileSync(file));
   const buffer = fs.readFileSync(file);
 

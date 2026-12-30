@@ -4,6 +4,7 @@ const { body, validationResult } = require("express-validator");
 const prisma = require("../utils/prisma");
 const { requireAuth, requireSectionRole } = require("../middleware/auth");
 
+const { batchForRoll } = require("../utils/batchRanges");
 const { tempPassword } = require("../utils/tempPassword");
 
 const router = express.Router({ mergeParams: true });
@@ -39,6 +40,7 @@ router.post(
 
       const { members, batchNumber = 1 } = req.body;
       const sectionId = req.params.sectionId;
+      const { batchRanges } = await prisma.section.findUnique({ where: { id: sectionId }, select: { batchRanges: true } });
 
       const results = { created: [], addedToSection: [], alreadyMember: [], failed: [] };
 
@@ -67,7 +69,7 @@ router.post(
             if (rollNumber && !existing.rollNumber) {
               await prisma.sectionMembership.update({
                 where: { userId_sectionId: { userId: user.id, sectionId } },
-                data: { rollNumber },
+                data: { rollNumber, batchNumber: batchForRoll(batchRanges, rollNumber) ?? existing.batchNumber },
               });
             }
             results.alreadyMember.push({ name, email });
@@ -79,7 +81,7 @@ router.post(
               userId:      user.id,
               sectionId,
               role:        "student",
-              batchNumber: Number(batchNumber),
+              batchNumber: batchForRoll(batchRanges, rollNumber) ?? Number(batchNumber),
               rollNumber,
             },
           });

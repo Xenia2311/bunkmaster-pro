@@ -99,6 +99,11 @@ export function AuthProvider({ children }) {
     localStorage.setItem(ACTIVE_SECTION_KEY, sectionId);
   }, []);
 
+  /** Keep the page in step after changing one's own membership, without another request */
+  const patchMembership = useCallback((sectionId, patch) => {
+    setMemberships((prev) => prev.map((m) => (m.sectionId === sectionId ? { ...m, ...patch } : m)));
+  }, []);
+
   const activeMembership = memberships.find((m) => m.sectionId === activeSectionId) || null;
 
   const value = {
@@ -115,6 +120,7 @@ export function AuthProvider({ children }) {
     logout,
     refreshMe,
     switchSection,
+    patchMembership,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

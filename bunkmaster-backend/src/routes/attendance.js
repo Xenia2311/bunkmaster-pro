@@ -62,7 +62,7 @@ router.get(
     try {
       if (!validationResult(req).isEmpty()) return res.status(400).json({ error: "Target must be between 0 and 100." });
       const sectionId = req.params.sectionId;
-      const target    = req.query.target !== undefined ? Number(req.query.target) : 75;
+      const target    = req.query.target !== undefined ? Number(req.query.target) : req.membership.targetPercent;
 
       const syncResult = await syncAttendanceToToday(sectionId, null, { userIds: [req.user.id] });
 
@@ -324,6 +324,7 @@ router.patch(
         created = result.count;
       }
 
+      await settleFlags(sectionId, targetDate);
       res.json({ updated, created, total: entries.length });
     } catch (err) { next(err); }
   }
@@ -405,6 +406,56 @@ router.patch(
   }
 );
 
+/** A flag is answered once the mark behind it has been changed */
+async function settleFlags(sectionId, date) {
+  const open = await prisma.attendanceFlag.findMany({ where: { status: "open", record: { date, subject: { sectionId } } }, include: { record: { select: { status: true } } } });
+  const done = open.filter((f) => f.record.status !== f.markedAs).map((f) => f.id);
+  if (done.length) await prisma.attendanceFlag.updateMany({ where: { id: { in: done } }, data: { status: "accepted", resolvedAt: new Date() } });
+}
+
+// ─── GET /flags — marks students say are wrong ────────────────
+router.get("/flags", requireAuth, requireSectionRole(["cr", "sr"]), async (req, res, next) => {
+  try {
+    const flags = await prisma.attendanceFlag.findMany({
+      where: { status: "open", record: { subject: { sectionId: req.params.sectionId } } }, orderBy: { createdAt: "asc" }, take: 200,
+      include: { record: { include: { user: { select: { id: true, name: true } }, subject: { select: { name: true } }, timetableSlot: { select: { slotIndex: true } }, extraLecture: { select: { startTime: true } } } } },
+    });
+    res.json({ flags: flags.map((f) => ({
+      id: f.id, note: f.note, markedAs: f.markedAs, createdAt: f.createdAt, userId: f.record.user.id, student: f.record.user.name, subject: f.record.subject.name,
+      date: f.record.date, slotIndex: f.record.timetableSlot?.slotIndex ?? null, startTime: f.record.extraLecture?.startTime ?? null,
+    })) });
+  } catch (err) { next(err); }
+});
+
+// ─── PATCH /flags/:flagId — a rep agrees (mark flips) or not ──
+router.patch("/flags/:flagId", requireAuth, requireSectionRole(["cr", "sr"]), [body("accept").isBoolean().toBoolean()], async (req, res, next) => {
+  try {
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: "Choose whether to change the mark." });
+    const flag = await prisma.attendanceFlag.findFirst({ where: { id: req.params.flagId, status: "open", record: { subject: { sectionId: req.params.sectionId } } } });
+    if (!flag) return res.status(404).json({ error: "That was already dealt with." });
+    const { accept } = req.body;
+    await prisma.$transaction([
+      ...(accept ? [prisma.attendanceRecord.update({ where: { id: flag.recordId }, data: { status: flag.markedAs === "missed" ? "attended" : "missed", markedByCR: true } })] : []),
+      prisma.attendanceFlag.update({ where: { id: flag.id }, data: { status: accept ? "accepted" : "declined", resolvedAt: new Date(), resolvedById: req.user.id } }),
+    ]);
+    res.json({ success: true });
+  } catch (err) { next(err); }
+});
+
+// ─── POST /:recordId/flag — student: "this mark is wrong" ─────
+router.post("/:recordId/flag", requireAuth, requireSectionRole(null), [body("note").optional({ values: "falsy" }).trim().isLength({ max: 300 }).withMessage("Keep the note under 300 characters.")], async (req, res, next) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    const record = await prisma.attendanceRecord.findFirst({ where: { id: req.params.recordId, userId: req.user.id, subject: { sectionId: req.params.sectionId } } });
+    if (!record) return res.status(404).json({ error: "Record not found" });
+    if (!record.markedByCR || !["attended", "missed"].includes(record.status)) return res.status(400).json({ error: "You can change this one yourself." });
+    const data = { markedAs: record.status, note: req.body.note || null, status: "open", resolvedAt: null, resolvedById: null };
+    const flag = await prisma.attendanceFlag.upsert({ where: { recordId: record.id }, update: data, create: { recordId: record.id, ...data } });
+    res.status(201).json({ flag: { status: flag.status, note: flag.note } });
+  } catch (err) { next(err); }
+});
+
 // ─── PATCH /:recordId — student marks single record ───────────
 router.patch(
   "/:recordId",
@@ -473,12 +524,21 @@ router.get(
       const records = await prisma.attendanceRecord.findMany({
         where:   { userId: req.user.id, date: targetDate, subject: { sectionId } },
         include: {
-          subject:       { select: { id: true, name: true } },
-          timetableSlot: { select: { id: true, dayOfWeek: true, slotIndex: true } },
+          subject:       { select: { id: true, name: true, teacher: true } },
+          timetableSlot: { select: { id: true, dayOfWeek: true, slotIndex: true, subjectId: true, teacher: true, room: true, labSlots: { where: { batchNumber: req.membership.batchNumber } } } },
+          extraLecture:  { select: { startTime: true, online: true, reason: true } },
+          flag:          { select: { status: true, note: true } },
         },
       });
-      const at = (r) => r.timetableSlot?.slotIndex ?? 99; // extra lectures last
-      records.sort((a, b) => at(a) - at(b));
+      const START = ["08:30", "09:30", "10:30", "11:30", "12:30", "13:15", "14:15", "15:15", "16:15"];
+      const at = (r) => (r.timetableSlot ? START[r.timetableSlot.slotIndex] : r.extraLecture?.startTime) || "99";
+      records.sort((a, b) => at(a).localeCompare(at(b)));
+      const placeOf = (r) => {
+        const t = r.timetableSlot;
+        if (!t) return {};
+        const own = t.subjectId === r.subjectId ? t : t.labSlots.find((l) => l.subjectId === r.subjectId);
+        return { teacher: own?.teacher || r.subject.teacher || null, room: own?.room || null };
+      };
 
       res.json({
         date: req.params.date,
@@ -489,6 +549,9 @@ router.get(
           dayOfWeek:  r.timetableSlot?.dayOfWeek ?? null,
           status:     r.status,
           markedByCR: r.markedByCR,
+          extra:      r.extraLecture ? { startTime: r.extraLecture.startTime, online: r.extraLecture.online, reason: r.extraLecture.reason } : null,
+          flag:       r.flag,
+          ...placeOf(r),
         })),
       });
     } catch (err) { next(err); }

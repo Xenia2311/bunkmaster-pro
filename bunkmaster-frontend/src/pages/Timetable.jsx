@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getTimetable, updateTimetableSlot } from "../api/timetable";
 import { listSubjects } from "../api/subjects";
@@ -6,6 +7,7 @@ import { DAY_NAMES, TIME_SLOTS } from "../utils/dates";
 import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./Timetable.css";
+import "../components/Everyday.css";
 
 export default function Timetable() {
   const { activeSectionId, activeMembership, isClassAdmin } = useAuth();
@@ -17,6 +19,7 @@ export default function Timetable() {
   const [saved, setSaved]       = useState(false);
   const [labView, setLabView]   = useState(false);
   const [pending, setPending]   = useState({});
+  const { state } = useLocation();
   const myBatch = activeMembership?.batchNumber || 1;
 
   const load = useCallback(async () => {
@@ -162,7 +165,7 @@ export default function Timetable() {
           <Title mark="arrow" color="blue">Timetable</Title>
           <p>
             {isClassAdmin
-              ? "Edit freely — click Save once when done. No waiting between changes."
+              ? "Upload your college's timetable, or fill it in here and press Save once."
               : `Batch ${myBatch} view. Toggle to see all batches.`}
           </p>
         </div>
@@ -172,7 +175,8 @@ export default function Timetable() {
             All batches
           </label>
           {isClassAdmin && (
-            <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Link className="btn btn--ghost btn--sm" to="/timetable/upload">Upload timetable</Link>
               {hasPending && (
                 <button className="btn btn--ghost btn--sm" onClick={() => setPending({})}>
                   Discard
@@ -191,6 +195,7 @@ export default function Timetable() {
       </div>
 
       {error && <div className="error-banner">{error}</div>}
+      {state?.saved && !hasPending && <div className="success-banner" role="status">{state.saved}</div>}
 
       {hasPending && (
         <div className="timetable-unsaved-banner">
@@ -216,6 +221,7 @@ export default function Timetable() {
                   isClassAdmin={isClassAdmin}
                   labView={labView}
                   myBatch={myBatch}
+                  getSlot={getSlot}
                   getLectureValue={getLectureValue}
                   getLabValue={getLabValue}
                   getLabPairValue={getLabPairValue}
@@ -244,7 +250,7 @@ export default function Timetable() {
 
 function TimetableRow({
   day, dayOfWeek, subjects, isClassAdmin, labView, myBatch,
-  getLectureValue, getLabValue, getLabPairValue, isContinuationSlot,
+  getSlot, getLectureValue, getLabValue, getLabPairValue, isContinuationSlot,
   onLectureChange, onLabChange, onLabPairToggle,
 }) {
   return (
@@ -266,6 +272,10 @@ function TimetableRow({
         }
 
         const lectureVal = getLectureValue(dayOfWeek, slotIndex);
+        // Teacher and room, as long as the subject shown is the saved one
+        const saved = getSlot(dayOfWeek, slotIndex);
+        const who = (s, id) => (s?.subject && s.subject.id === id ? [s.teacher || s.subject.teacher, s.room].filter(Boolean).join(", ") : "");
+        const labWho = (bn, id) => who(saved?.labSlots?.find((l) => l.batchNumber === bn), id);
 
         return (
           <div key={slotIndex} className={`timetable-grid__cell ${isAnyContinuation && !labView ? "timetable-grid__cell--continuation" : ""}`}>
@@ -284,6 +294,8 @@ function TimetableRow({
                 {subjects.find((s) => s.id === lectureVal)?.name || "—"}
               </div>
             )}
+
+            {who(saved, lectureVal) && <div className="timetable-grid__who">{who(saved, lectureVal)}</div>}
 
             {/* Labs */}
             {labView ? (
@@ -325,11 +337,13 @@ function TimetableRow({
                               <span>2h lab</span>
                             </label>
                           )}
+                          {labWho(bn, labVal) && <div className="timetable-grid__who">{labWho(bn, labVal)}</div>}
                         </>
                       ) : (
                         <div className={`timetable-grid__lab-readonly ${bn === myBatch ? "timetable-grid__lab-readonly--mine" : ""}`}>
                           B{bn}: {subjects.find((s) => s.id === labVal)?.name || "—"}
                           {isPairStart && <span className="timetable-grid__pair-badge">2h</span>}
+                          {labWho(bn, labVal) && <div className="timetable-grid__who">{labWho(bn, labVal)}</div>}
                         </div>
                       )}
                     </div>
@@ -347,6 +361,7 @@ function TimetableRow({
                     <div className="timetable-grid__lab-readonly timetable-grid__lab-readonly--mine">
                       {subjects.find((s) => s.id === labVal)?.name || "—"}
                       {isPairStart && <span className="timetable-grid__pair-badge">2h</span>}
+                      {labWho(myBatch, labVal) && <div className="timetable-grid__who">{labWho(myBatch, labVal)}</div>}
                     </div>
                   );
                 })()}

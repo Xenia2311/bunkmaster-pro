@@ -6,6 +6,9 @@ const { requireAuth, requireSectionRole } = require("../middleware/auth");
 
 const router = express.Router({ mergeParams: true });
 
+/** Timetable details that were sent, with empty text stored as nothing */
+const details = (b) => Object.fromEntries(["shortName", "teacher", "teacherInitials"].filter((k) => b[k] !== undefined).map((k) => [k, b[k] || null]));
+
 /**
  * GET /sections/:sectionId/subjects
  */
@@ -33,6 +36,7 @@ router.post(
   [
     body("name").trim().notEmpty().withMessage("Subject name is required"),
     body("semesterTotal").optional().isInt({ min: 0 }),
+    ...["shortName", "teacher", "teacherInitials"].map((k) => body(k).optional({ nullable: true }).isString().trim().isLength({ max: 100 }).withMessage("Keep names under 100 characters.")),
   ],
   async (req, res, next) => {
     try {
@@ -45,6 +49,7 @@ router.post(
 
       const subject = await prisma.subject.create({
         data: {
+          ...details(req.body),
           sectionId: req.params.sectionId,
           name,
           semesterTotal: semesterTotal ?? null,
@@ -60,6 +65,35 @@ router.post(
 );
 
 /**
+ * POST /sections/:sectionId/subjects/bulk
+ * CR/SR only: add a whole list. A subject already here only gets its blanks filled in.
+ */
+router.post("/bulk", requireAuth, requireSectionRole(["cr", "sr"]), [
+  body("subjects").isArray({ min: 1, max: 40 }).withMessage("Add between 1 and 40 subjects."),
+  body("subjects.*.name").isString().trim().isLength({ min: 2, max: 100 }).withMessage("Every subject needs a name of 2 to 100 characters."),
+  ...["shortName", "teacher", "teacherInitials"].map((k) => body(`subjects.*.${k}`).optional({ nullable: true }).isString().trim().isLength({ max: 100 })),
+], async (req, res, next) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    const { sectionId } = req.params;
+    const have = new Map((await prisma.subject.findMany({ where: { sectionId } })).map((s) => [s.name.toLowerCase(), s]));
+    let added = 0, updated = 0;
+    const work = [], taken = new Set();
+    for (const s of req.body.subjects) {
+      const key = s.name.toLowerCase(), old = have.get(key), d = details(s);
+      if (taken.has(key)) continue;
+      taken.add(key);
+      if (!old) { added++; work.push(prisma.subject.create({ data: { sectionId, name: s.name, createdById: req.user.id, ...d } })); continue; }
+      const blanks = Object.fromEntries(Object.entries(d).filter(([k, v]) => v && !old[k]));
+      if (Object.keys(blanks).length) { updated++; work.push(prisma.subject.update({ where: { id: old.id }, data: blanks })); }
+    }
+    await prisma.$transaction(work);
+    res.status(201).json({ added, updated, subjects: await prisma.subject.findMany({ where: { sectionId }, orderBy: { createdAt: "asc" } }) });
+  } catch (err) { next(err); }
+});
+
+/**
  * PATCH /sections/:sectionId/subjects/:subjectId
  * CR/SR only: rename or update semesterTotal.
  * body: { name?, semesterTotal? }
@@ -71,6 +105,7 @@ router.patch(
   [
     body("name").optional().trim().notEmpty(),
     body("semesterTotal").optional({ nullable: true }).isInt({ min: 0 }),
+    ...["shortName", "teacher", "teacherInitials"].map((k) => body(k).optional({ nullable: true }).isString().trim().isLength({ max: 100 }).withMessage("Keep names under 100 characters.")),
   ],
   async (req, res, next) => {
     try {
@@ -93,6 +128,7 @@ router.patch(
         data: {
           ...(name !== undefined ? { name } : {}),
           ...(semesterTotal !== undefined ? { semesterTotal } : {}),
+          ...details(req.body),
         },
       });
 
