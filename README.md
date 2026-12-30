@@ -52,6 +52,10 @@ You can have both on one account. They never mix.
 
 > Topic predictions are based on past papers. They're a guide for what to study first, not a promise of what will be asked.
 
+### Accounts
+- Forgot your password? Get a reset link by email and choose a new one
+- Class reps can also give a classmate a one-time password if the email doesn't arrive
+
 ## How it works
 
 ```mermaid
