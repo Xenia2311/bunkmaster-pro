@@ -21,7 +21,7 @@ const TYPE_META = {
 const FILTERS = ["all", "test", "quiz", "assignment", "notice", "holiday"];
 
 export default function NoticeBoard() {
-  const { activeSectionId, isClassAdmin } = useAuth();
+  const { activeSectionId, isClassAdmin, isPersonal } = useAuth();
   const [announcements, setAnnouncements] = useState([]);
   const [filter, setFilter]   = useState("all");
   const [loading, setLoading] = useState(true);
@@ -44,7 +44,7 @@ export default function NoticeBoard() {
   useEffect(() => { load(); }, [load]);
 
   async function handleDelete(id) {
-    if (!window.confirm("Delete this announcement?")) return;
+    if (!window.confirm(isPersonal ? "Delete this reminder?" : "Delete this announcement?")) return;
     try {
       await deleteAnnouncement(activeSectionId, id);
       setAnnouncements((prev) => prev.filter((a) => a.id !== id));
@@ -55,13 +55,12 @@ export default function NoticeBoard() {
     <div className="app-shell">
       <div className="nb-header">
         <div>
-          <div className="eyebrow">Section</div>
-          <Title mark="underline" color="yellow">Notice Board</Title>
-          <p>Tests, quizzes, assignments and class announcements.</p>
+          <Title mark="underline" color="yellow">{isPersonal ? "Reminders" : "Notice Board"}</Title>
+          <p>{isPersonal ? "Your tests, quizzes and assignment deadlines. Only you see them." : "Tests, quizzes, assignments and class announcements."}</p>
         </div>
         {isClassAdmin && (
           <button className="btn btn--primary" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? "Cancel" : "+ Post announcement"}
+            {showForm ? "Cancel" : isPersonal ? "Add a reminder" : "+ Post announcement"}
           </button>
         )}
       </div>
@@ -95,8 +94,8 @@ export default function NoticeBoard() {
         <p className="text-ghost">Loading…</p>
       ) : announcements.length === 0 ? (
         <div className="surface nb-empty">
-          <h3>Nothing posted yet</h3>
-          <p>{isClassAdmin ? "Use the button above to post an announcement." : "Your CR/SR hasn't posted anything yet."}</p>
+          <h3>{isPersonal ? "No reminders yet" : "Nothing posted yet"}</h3>
+          <p>{isPersonal ? "Add a test or a deadline, and it stays here with its date." : isClassAdmin ? "Use the button above to post an announcement." : "Your CR/SR hasn't posted anything yet."}</p>
         </div>
       ) : (
         <div className="nb-list">
@@ -115,7 +114,7 @@ export default function NoticeBoard() {
                 <h3 className="nb-card__title">{a.title}</h3>
                 {a.body && <p className="nb-card__body">{a.body}</p>}
                 <div className="nb-card__footer">
-                  <span className="eyebrow">Posted by {a.createdBy.name}</span>
+                  <span className="eyebrow">{!isPersonal && `Posted by ${a.createdBy.name}`}</span>
                   {isClassAdmin && (
                     <button
                       className="btn btn--ghost btn--sm"

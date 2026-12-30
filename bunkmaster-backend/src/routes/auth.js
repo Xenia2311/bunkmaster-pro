@@ -108,7 +108,7 @@ router.get("/me", requireAuth, async (req, res, next) => {
       where: { userId: req.user.id },
       include: {
         section: {
-          select: { id: true, branch: true, year: true, division: true, joinCode: true, institutionName: true, semester: true, archivedAt: true, semesterStartDate: true, semesterEndDate: true, liveSectionId: true },
+          select: { id: true, branch: true, year: true, division: true, joinCode: true, personal: true, title: true, institutionName: true, semester: true, archivedAt: true, semesterStartDate: true, semesterEndDate: true, liveSectionId: true },
         },
       },
     });
@@ -121,6 +121,7 @@ router.get("/me", requireAuth, async (req, res, next) => {
         section: {
           ...m.section,
           name: sectionDisplayName(m.section),
+          ...(m.section.personal ? { joinCode: null } : {}),
         },
         role:        m.role,
         batchNumber: m.batchNumber,

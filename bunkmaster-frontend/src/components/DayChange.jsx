@@ -1,3 +1,4 @@
+import { useAuth } from "../context/AuthContext";
 import { useCallback, useEffect, useState } from "react";
 import { getDayChanges, pauseTimetable, saveDayChange, saveRooms, undoDayOff } from "../api/everyday";
 import { formatFriendlyDate, TIME_SLOTS } from "../utils/dates";
@@ -8,6 +9,7 @@ const idOf = (c) => `${c.timetableSlotId}|${c.subjectId}|${c.batchNumber || ""}`
 
 /** The rep's "something changed" panel: shows exactly what goes before anything happens */
 export default function DayChange({ sectionId, startDate, onDone, onClose }) {
+  const { isPersonal } = useAuth();
   const [date, setDate] = useState(startDate);
   const [day, setDay] = useState(null);
   const [mode, setMode] = useState("day");
@@ -16,7 +18,7 @@ export default function DayChange({ sectionId, startDate, onDone, onClose }) {
   const [picked, setPicked] = useState(new Set());
   const [rooms, setRooms] = useState({}); // class → what is typed
   const [reason, setReason] = useState("");
-  const [notify, setNotify] = useState(true);
+  const [notify, setNotify] = useState(!isPersonal);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -43,7 +45,7 @@ export default function DayChange({ sectionId, startDate, onDone, onClose }) {
     if (mode === "room") {
       try {
         const r = await saveRooms(sectionId, date, moved.map((c) => ({ timetableSlotId: c.timetableSlotId, subjectId: c.subjectId, batchNumber: c.batchNumber, room: rooms[idOf(c)].trim() })), notify);
-        onDone(r.changed ? `${r.changed} ${r.changed === 1 ? "room" : "rooms"} updated for ${label}. Everyone sees it on Today.` : "Those rooms were already set.");
+        onDone(r.changed ? `${r.changed} ${r.changed === 1 ? "room" : "rooms"} updated for ${label}. It shows on Today.` : "Those rooms were already set.");
       } catch (err) { setError(err.message); setBusy(false); }
       return;
     }
@@ -53,7 +55,7 @@ export default function DayChange({ sectionId, startDate, onDone, onClose }) {
     }
     try {
       const r = await saveDayChange(sectionId, { date, reason: reason.trim(), notify, ...(mode === "day" ? { wholeDay: true } : { classes: chosen.map(({ timetableSlotId, subjectId, batchNumber }) => ({ timetableSlotId, subjectId, batchNumber })) }) });
-      onDone(mode === "day" ? `${label} is marked as no college. Nobody's percentage counts it.` : `${r.cancelled} ${r.cancelled === 1 ? "class" : "classes"} cancelled on ${label}.`);
+      onDone(mode === "day" ? `${label} is marked as no college. It won't count towards attendance.` : `${r.cancelled} ${r.cancelled === 1 ? "class" : "classes"} cancelled on ${label}.`);
     } catch (err) { setError(err.message); setBusy(false); }
   }
   async function undo() {
@@ -78,7 +80,7 @@ export default function DayChange({ sectionId, startDate, onDone, onClose }) {
 
           {mode === "stop" ? (
             <>
-              <p>From {label}, nothing on the timetable counts. You add the lectures that really happen, and only those change anyone's percentage. Marks from before stay, and you can go back to the timetable any time.</p>
+              <p>From {label}, nothing on the timetable counts. You add the lectures that really happen, and only those count. Marks from before stay, and you can go back to the timetable any time.</p>
               <button className="btn btn--primary" disabled={busy}>{busy ? "Saving…" : `Stop from ${label}`}</button>
             </>
           ) : mode === "room" && open.length ? (
@@ -89,7 +91,7 @@ export default function DayChange({ sectionId, startDate, onDone, onClose }) {
                     <input className="input" aria-label={`Room for ${c.subject} at ${TIME_SLOTS[c.slotIndex]}${c.batchNumber ? `, batch ${c.batchNumber}` : ""}`} placeholder="New room" maxLength={60} value={rooms[idOf(c)] ?? c.roomNow ?? ""} onChange={(e) => setRooms({ ...rooms, [idOf(c)]: e.target.value })} /></div>
                 ))}
               </fieldset>
-              <label className="check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Post it on the notice board too</label>
+              {!isPersonal && <label className="check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Post it on the notice board too</label>}
               <button className="btn btn--primary" disabled={busy || !moved.length}>{busy ? "Saving…" : moved.length ? `Update ${moved.length} ${moved.length === 1 ? "room" : "rooms"}` : "Update rooms"}</button>
             </>
           ) : mode !== "day" && !open.length ? <p>{classes.length ? "Every class that day is already cancelled." : "There are no classes on the timetable that day."}</p> : (
@@ -113,7 +115,7 @@ export default function DayChange({ sectionId, startDate, onDone, onClose }) {
                 </fieldset>
               )}
               <div className="field"><label htmlFor="ch-r">Reason (optional)</label><input id="ch-r" value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} placeholder={mode === "day" ? "Heavy rain" : "On leave"} /></div>
-              <label className="check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Post it on the notice board too</label>
+              {!isPersonal && <label className="check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Post it on the notice board too</label>}
               {mode === "day" && day.marked > 0 && <p className="text-caution">{day.marked} {day.marked === 1 ? "mark" : "marks"} already made that day will be removed, since the classes didn't happen.</p>}
               <button className="btn btn--primary" disabled={busy || (mode !== "day" && !chosen.length)}>{busy ? "Saving…" : mode === "day" ? `No college on ${label}` : chosen.length ? `Cancel ${chosen.length} ${chosen.length === 1 ? "class" : "classes"} on ${label}` : "Cancel classes"}</button>
             </>

@@ -1,3 +1,4 @@
+import { useAuth } from "../context/AuthContext";
 import { useState } from "react";
 import { uploadDocument } from "../api/prep";
 
@@ -10,6 +11,7 @@ const KINDS = [
 const yearIn = (name) => { const y = name.match(/(?:19|20)\d{2}/)?.[0]; return y && Number(y) <= new Date().getFullYear() ? y : ""; };
 
 export default function UploadForm({ sectionId, subjects, subjectId: fixed, limits, onClose, onUploaded }) {
+  const { isPersonal } = useAuth();
   const [kind, setKind] = useState("pyq");
   const [subjectId, setSubjectId] = useState(fixed || (subjects.length === 1 ? subjects[0].id : ""));
   const [examType, setExamType] = useState("end");
@@ -89,10 +91,10 @@ export default function UploadForm({ sectionId, subjects, subjectId: fixed, limi
               <option value="end">End semester</option><option value="mid">Mid semester</option><option value="class">Class test</option>
             </select></div>
         )}
-        <div className="field"><label htmlFor="up-vis">Who can see it</label>
+        {!isPersonal && <div className="field"><label htmlFor="up-vis">Who can see it</label>
           <select id="up-vis" value={visibility} onChange={(e) => setVisibility(e.target.value)}>
             <option value="section">Everyone in my class</option><option value="private">Only me</option>
-          </select></div>
+          </select></div>}
       </div>
       {auto && <p className="hint">One file with all your subjects is fine. It gets split by subject{kind === "pyq" ? ", year and exam" : ""}, and you check the result before anything is saved.</p>}
       <label className={`drop ${over ? "drop--over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}

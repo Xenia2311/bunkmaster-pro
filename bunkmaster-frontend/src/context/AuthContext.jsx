@@ -113,6 +113,8 @@ export function AuthProvider({ children }) {
     activeMembership,
     // A finished semester is view-only, so a rep's controls disappear there
     isPast: Boolean(activeMembership?.section?.archivedAt),
+    // "Just for me": one person, so nothing about classmates or class reps is shown
+    isPersonal: Boolean(activeMembership?.section?.personal),
     isRep: activeMembership?.role === "cr" || activeMembership?.role === "sr",
     isClassAdmin: !activeMembership?.section?.archivedAt && (activeMembership?.role === "cr" || activeMembership?.role === "sr"),
     loading,

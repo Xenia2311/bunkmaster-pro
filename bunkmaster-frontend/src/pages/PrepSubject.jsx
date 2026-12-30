@@ -258,6 +258,7 @@ function Syllabus({ data }) {
 
 const KIND = { pyq: "Past papers", notes: "Notes", book: "Reference books", syllabus: "Syllabus" };
 function Files({ docs, subjects, sectionId, onChange, onError }) {
+  const { isPersonal } = useAuth();
   async function act(fn) { try { await fn(); } catch (err) { onError(err.message); } }
   if (!docs.length) return <div className="empty"><h2>No files yet</h2><p>Past papers, notes, books and the syllabus for this subject will be listed here.</p></div>;
   return Object.entries(KIND).map(([kind, label]) => {
@@ -268,7 +269,7 @@ function Files({ docs, subjects, sectionId, onChange, onError }) {
         <ul>{list.map((d) => (
           <li key={d.id}>
             <div><strong>{d.title}</strong>
-              <span>{[d.examYear, d.examType && EXAMS[d.examType].toLowerCase(), d.status === "ready" && kind === "pyq" && `${d.questionCount} questions found`, d.status === "ready" && kind !== "pyq" && d.pageCount > 1 && `${d.pageCount} pages`, d.visibility === "private" ? "only you can see this" : `shared by ${d.uploadedBy?.name}`].filter(Boolean).join(", ")}</span>
+              <span>{[d.examYear, d.examType && EXAMS[d.examType].toLowerCase(), d.status === "ready" && kind === "pyq" && `${d.questionCount} questions found`, d.status === "ready" && kind !== "pyq" && d.pageCount > 1 && `${d.pageCount} pages`, isPersonal || d.visibility === "private" ? "only you can see this" : `shared by ${d.uploadedBy?.name}`].filter(Boolean).join(", ")}</span>
               {d.status === "processing" && <span>Reading…</span>}
               {d.statusNote && d.status !== "processing" && <span className={d.status === "failed" ? "text-signal" : "text-caution"}>{d.statusNote}</span>}
             </div>

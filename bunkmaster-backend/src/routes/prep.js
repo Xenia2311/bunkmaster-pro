@@ -18,7 +18,7 @@ const ai = require("../prep/guide");
 
 const router = express.Router({ mergeParams: true });
 const MAX_MB = Number(process.env.MAX_UPLOAD_MB || 25);
-const CLASS_QUOTA_MB = Number(process.env.CLASS_STORAGE_MB || 200);
+const CLASS_QUOTA_MB = Number(process.env.CLASS_STORAGE_MB || 200), PERSONAL_QUOTA_MB = Number(process.env.PERSONAL_STORAGE_MB || 40);
 const AI_DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT || 15);
 const KINDS = ["pyq", "notes", "book", "syllabus"];
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_MB * 1024 * 1024, files: 1, fields: 10 }, defParamCharset: "utf8" });
@@ -88,8 +88,9 @@ router.post("/documents", uploads, upload.single("file"), [
     prisma.studyDocument.aggregate({ where: { sectionId }, _sum: { sizeBytes: true } }),
     prisma.combinedFile.aggregate({ where: { sectionId }, _sum: { sizeBytes: true } }),
   ]);
-  if ((used._sum.sizeBytes || 0) + (waiting._sum.sizeBytes || 0) + bytes.length > CLASS_QUOTA_MB * 1024 * 1024) {
-    return res.status(413).json({ error: `Your class has used its ${CLASS_QUOTA_MB} MB of storage. Delete some files first.` });
+  const quota = req.membership.section.personal ? PERSONAL_QUOTA_MB : CLASS_QUOTA_MB;
+  if ((used._sum.sizeBytes || 0) + (waiting._sum.sizeBytes || 0) + bytes.length > quota * 1024 * 1024) {
+    return res.status(413).json({ error: `${req.membership.section.personal ? "You've used your" : "Your class has used its"} ${quota} MB of storage. Delete some files first.` });
   }
 
   if (auto) {

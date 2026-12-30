@@ -119,6 +119,10 @@ RATE_LIMIT_DISABLED=1 npm start            # on a throwaway database, then in an
 TEST_API=http://localhost:4000 npm run test:api
 ```
 
+## Personal spaces
+
+"Just for me" is a `Section` with `personal = true` and one member. It uses the same attendance, timetable and exam prep code as a class. It can't be joined or imported into, and its owner can delete it. Each person can have 4, with `PERSONAL_STORAGE_MB` (default 40) of uploads each. The free Supabase database is small, so watch its size as people sign up.
+
 ## The assistant
 
 Class reps type a sentence ("DT sir isn't coming tomorrow") on Dashboard, Today or the Assistant page. The backend reads it with plain rules in `src/assistant/`, replies with a preview, and saves nothing. The app makes the ordinary API calls only after the rep presses the button. No AI provider is involved and no key is needed.

@@ -1,3 +1,4 @@
+import { useAuth } from "../context/AuthContext";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { runStep } from "../api/assistant";
@@ -6,13 +7,14 @@ const count = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
 /** What the assistant is about to do. Nothing is saved until the main button is pressed. */
 export default function PlanCard({ plan, sectionId, state, onState, onUndo }) {
+  const { isPersonal } = useAuth();
   const [ticked, setTicked] = useState(() => (plan.groups || []).map((g) => g.items.map((i) => i.on)));
   const [title, setTitle] = useState(plan.edit?.value || "");
-  const [notify, setNotify] = useState(true);
+  const [notify, setNotify] = useState(!isPersonal);
   const [from, setFrom] = useState(0); // steps already done, if one failed partway
   const [error, setError] = useState(null);
 
-  const chosen = ticked.flat().filter(Boolean).length, canPost = plan.steps.some((s) => s.notify !== undefined || s.onlyIfNotify);
+  const chosen = ticked.flat().filter(Boolean).length, canPost = !isPersonal && plan.steps.some((s) => s.notify !== undefined || s.onlyIfNotify);
   const label = plan.confirm === "cancel" ? `Cancel ${count(chosen, "class", "classes")}` : plan.confirm === "room" ? `Move ${count(chosen, "class", "classes")}` : plan.confirm;
   const blocked = (plan.groups && !chosen) || (plan.edit && !title.trim());
   const open = state === "open" || state === "busy";

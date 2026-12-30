@@ -9,6 +9,7 @@ import { updateMember } from "../api/sections";
 import { addSubjects, getBatchRanges, getTeachers, saveBatchRanges } from "../api/everyday";
 import { readSubjectList } from "../utils/subjectList";
 import { todayISO, TIME_SLOTS } from "../utils/dates";
+import { CatchUp, DeletePersonal, PersonalInfo } from "../components/PersonalSetup";
 import TeacherChange from "../components/TeacherChange";
 import SemesterCard from "../components/SemesterCard";
 import { Title } from "../components/motion";
@@ -18,7 +19,7 @@ import "./Prep.css";
 import "../components/Everyday.css";
 
 export default function Admin() {
-  const { activeSectionId, isClassAdmin } = useAuth();
+  const { activeSectionId, isClassAdmin, isPersonal } = useAuth();
   const [section, setSection]   = useState(null);
   const [subjects, setSubjects] = useState([]);
   const [holidays, setHolidays] = useState([]);
@@ -67,9 +68,8 @@ export default function Admin() {
 
   return (
     <div className="app-shell">
-      <div className="eyebrow">Admin</div>
-      <Title mark="underline" color="blue" className="page-title">Class controls</Title>
-      <p className="page-sub">Manage subjects, semester window, holidays, cancellations and member batches.</p>
+      <Title mark="underline" color="blue" className="page-title">{isPersonal ? "Set up" : "Class controls"}</Title>
+      <p className="page-sub">{isPersonal ? "Your subjects, dates and holidays. Only you can see or change them." : "Manage subjects, semester window, holidays, cancellations and member batches."}</p>
 
       {error   && <div className="error-banner">{error}</div>}
       {success && <div className="success-banner">{success}</div>}
@@ -77,12 +77,12 @@ export default function Admin() {
       {loading ? <p className="text-ghost">Loading…</p> : (
         <div className="admin__grid">
           <SemesterCard sectionId={activeSectionId} onChanged={load} setError={setError} flash={flash} />
-          <SectionInfoCard
+          {isPersonal ? <><PersonalInfo section={section} sectionId={activeSectionId} onSaved={(s) => { setSection(s); flash("Saved."); }} setError={setError} /><CatchUp key={String(section.semesterStartDate)} section={section} sectionId={activeSectionId} setError={setError} flash={flash} onDone={load} /></> : <SectionInfoCard
             section={section}
             sectionId={activeSectionId}
             onUpdated={(s) => { setSection(s); flash("Saved."); }}
             setError={setError}
-          />
+          />}
           <SubjectsCard
             sectionId={activeSectionId}
             subjects={subjects}
@@ -97,7 +97,7 @@ export default function Admin() {
             setError={setError}
             flash={flash}
           />
-          <BatchManagerCard
+          {isPersonal ? <DeletePersonal section={section} sectionId={activeSectionId} setError={setError} /> : <><BatchManagerCard
             sectionId={activeSectionId}
             members={members}
             onChange={setMembers}
@@ -109,7 +109,7 @@ export default function Admin() {
             timetable={timetable}
             setError={setError}
             flash={flash}
-          />
+          /></>}
         </div>
       )}
     </div>

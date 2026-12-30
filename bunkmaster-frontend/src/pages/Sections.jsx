@@ -3,7 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { createSection, joinSection, updateMyBatch } from "../api/sections";
 import { ApiError } from "../api/client";
+import PersonalForm from "../components/PersonalForm";
 import { Title } from "../components/motion";
+import "../components/Everyday.css";
 import "./Sections.css";
 
 const BRANCHES = ["CST", "CS", "IT", "AI", "DS", "ENC", "ECE", "EEE", "ME", "CE", "OTHER"];
@@ -20,7 +22,7 @@ export default function Sections() {
 
   const memberships = all.filter((m) => !m.section.archivedAt), past = all.filter((m) => m.section.archivedAt);
 
-  const [mode, setMode]       = useState("join");
+  const [mode, setMode]       = useState(all.length ? "join" : null);
   const [error, setError]     = useState(null);
   const [success, setSuccess] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -87,10 +89,9 @@ export default function Sections() {
 
   return (
     <div className="app-shell">
-      <div className="eyebrow">Classes</div>
-      <Title mark="underline" color="yellow" className="page-title">Your classes</Title>
+      <Title mark="underline" color="yellow" className="page-title">{all.length ? "Your spaces" : "Who's this for?"}</Title>
       <p className="page-sub">
-        Join an existing class with a code from your CR/SR, or create a new one.
+        {all.length ? "Switch between your classes and your personal spaces, or add another." : "You can use BunkMaster on your own or with your whole class. Pick one now and add the other later."}
       </p>
 
       {/* ── Active memberships ── */}
@@ -104,9 +105,7 @@ export default function Sections() {
               <div className="section-list__info">
                 <div className="section-list__name">{[m.section.name, m.section.semester].filter(Boolean).join(", ")}</div>
                 <div className="eyebrow">
-                  {m.role.toUpperCase()} · Batch {m.batchNumber}
-                  {m.rollNumber ? ` · #${m.rollNumber}` : ""}
-                  {" · "}Code: <span className="mono">{m.section.joinCode}</span>
+                  {m.section.personal ? `Only you, batch ${m.batchNumber}` : <>{m.role.toUpperCase()}, batch {m.batchNumber}{m.rollNumber ? `, roll number ${m.rollNumber}` : ""}, code: <span className="mono">{m.section.joinCode}</span></>}
                 </div>
               </div>
 
@@ -175,7 +174,17 @@ export default function Sections() {
       {success && <div className="success-banner">{success}</div>}
 
       {/* ── Mode tabs ── */}
-      <div className="section-tabs">
+      {!mode && (
+        <div className="who">
+          <button type="button" className="who__me" onClick={() => setMode("me")}><strong>Just for me</strong><span>Track your own attendance and keep your notes in one place. Works even if nobody else in your class uses it.</span></button>
+          <button type="button" className="who__class" onClick={() => setMode("join")}><strong>With my class</strong><span>Your class rep keeps the timetable and marks everyone. Join with a code, or set up your class.</span></button>
+        </div>
+      )}
+      {mode && <div className="section-tabs">
+        <button
+          className={`section-tabs__btn${mode === "me" ? " section-tabs__btn--active" : ""}`}
+          onClick={() => setMode("me")}
+        >Just for me</button>
         <button
           className={`section-tabs__btn${mode === "join" ? " section-tabs__btn--active" : ""}`}
           onClick={() => setMode("join")}
@@ -184,7 +193,9 @@ export default function Sections() {
           className={`section-tabs__btn${mode === "create" ? " section-tabs__btn--active" : ""}`}
           onClick={() => setMode("create")}
         >Create a new class</button>
-      </div>
+      </div>}
+
+      {mode === "me" && <PersonalForm taken={memberships.filter((m) => m.section.personal).map((m) => m.section.name.toLowerCase())} onError={setError} onCreated={async (s) => { await refreshMe(); switchSection(s.id); navigate("/"); }} />}
 
       {/* ── Join form ── */}
       {mode === "join" && (

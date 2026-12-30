@@ -68,7 +68,7 @@ router.post("/", requireAuth, requireSectionRole(["cr", "sr"]), [
       if (pending.need === "date" && /\b(mov|shift|resched|postpon|prepon)/i.test(pending.text)) full = `${answer} ${pending.text}`;
       u = understand(full, known);
     }
-    res.json(await answer({ sectionId, today, text: full, u, subjects: rows }));
+    res.json(await answer({ sectionId, personal: req.membership.section.personal, today, text: full, u, subjects: rows }));
   } catch (err) { next(err); }
 });
 
@@ -167,7 +167,7 @@ async function cancel(ctx) {
   }
   notes.push(...empty.map((e) => e[2]), ...pastNote(u.dates, today));
   if (!u.away && u.subjects.length === 1 && groups[0].items.some((i) => i.name.split(",")[0] !== u.subjects[0].name)) notes.push(`There's no ${u.subjects[0].name} lecture then, only the lab.`);
-  return say(u.away ? `${cap(person(u))} is away. These would be cancelled:` : "These would be cancelled:", { plan: { groups, notes, steps, confirm: "cancel", undo: true, done: "Cancelled. Nobody's percentage counts it." } });
+  return say(u.away ? `${cap(person(u))} is away. These would be cancelled:` : "These would be cancelled:", { plan: { groups, notes, steps, confirm: "cancel", undo: true, done: "Cancelled. It won't count towards attendance." } });
 }
 async function nextOn({ sectionId, u, today }, after) {
   for (let i = 1; i <= 14; i += 1) { const k = plus(after < today ? today : after, i); if (choose(await dayClasses(sectionId, dateOnly(k)), u, null).some((c) => !c.cancelled)) return k; }
@@ -191,7 +191,7 @@ async function dayoff({ sectionId, today, u, askDate }) {
   notes.push(...pastNote(steps.map((s) => s.body.date), today));
   // One notice for a longer break, not one per day
   if (steps.length > 1) { steps.forEach((s) => delete s.notify); const days = steps.map((s) => s.body.date); steps.push({ method: "POST", path: "/announcements", onlyIfNotify: true, body: { title: `No college: ${list(days.map(nice))}`.slice(0, 200), body: u.reason || undefined, type: "holiday", date: days[0] } }); }
-  return say(`No college${u.reason ? ` (${u.reason})` : ""}:`, { plan: { facts, notes, steps, confirm: `Mark ${facts.length > 1 ? `${facts.length} days` : facts[0][0]} as off`, undo: true, done: "Done. Nobody's percentage counts it." } });
+  return say(`No college${u.reason ? ` (${u.reason})` : ""}:`, { plan: { facts, notes, steps, confirm: `Mark ${facts.length > 1 ? `${facts.length} days` : facts[0][0]} as off`, undo: true, done: "Done. It won't count towards attendance." } });
 }
 
 async function restore(ctx) {
@@ -222,7 +222,7 @@ async function restore(ctx) {
   }
   if (!steps.length) return say(notes.join(" "));
   steps.push({ method: "POST", path: "/announcements", onlyIfNotify: true, body: { title: (new Set(back).size === 1 ? back[0] : `Back on: ${[...new Set(back.map((b) => b.replace(" is on after all on ", ", ")))].join("; ")}`).slice(0, 200), type: "notice", date: u.dates[0] } });
-  return say("Back on the timetable:", { plan: { facts, notes: [...notes, "Anyone who had marked it will need to mark it again."], steps, confirm: "Put it back on", done: "It's back on." } });
+  return say("Back on the timetable:", { plan: { facts, notes: [...notes, "If it was already marked, mark it again."], steps, confirm: "Put it back on", done: "It's back on." } });
 }
 
 async function extra(ctx) {
@@ -240,9 +240,9 @@ async function extra(ctx) {
     if (info.extras.some((x) => x.subjectId === s.id && (x.startTime || null) === startTime && (x.batchNumber || null) === (u.batch || null))) return say(`That extra ${s.name} lecture is already added on ${nice(k)}.`);
     steps.push({ method: "POST", path: "/extra-lectures", body: { date: k, subjectId: s.id, ...(startTime ? { startTime } : {}), online: u.online, ...(u.batch ? { batchNumber: u.batch } : {}), ...(u.reason ? { reason: u.reason } : {}) }, notify: true });
   }
-  facts.push(["Day", list(u.dates.map(nice))], ["Time", startTime ? time12(startTime) : "not decided"], ["Where", u.online ? "online" : "in person"], ["For", u.batch ? `batch ${u.batch}` : "the whole class"]);
+  facts.push(["Day", list(u.dates.map(nice))], ["Time", startTime ? time12(startTime) : "not decided"], ["Where", u.online ? "online" : "in person"], ...(ctx.personal ? [] : [["For", u.batch ? `batch ${u.batch}` : "the whole class"]]));
   if (u.room) notes.push(`I can't save room ${u.room} for an extra lecture. Put it in a notice if people need it.`);
-  return say("An extra lecture:", { plan: { facts, notes, steps, confirm: "Add the lecture", done: "Added. It counts towards everyone's percentage once it's marked.", link: { to: "/extra-lectures", label: "See extra lectures" } } });
+  return say("An extra lecture:", { plan: { facts, notes, steps, confirm: "Add the lecture", done: "Added. It counts once it's marked.", link: { to: "/extra-lectures", label: "See extra lectures" } } });
 }
 
 async function room(ctx) {
@@ -255,22 +255,22 @@ async function room(ctx) {
   if (hit.length > 1 && !u.subjects.length && !u.teachers.length && !u.periods && !u.batch && !/\b(all|every|everything|classes|lectures)\b/i.test(ctx.text)) return ask(`Which class moves to ${u.room} on ${nice(k)}?`, "subject", [...[...new Set(hit.map((c) => c.subject))].map((n) => ({ label: n, text: n })), { label: "All of them", text: "all classes" }]);
   if (hit.every((c) => (c.roomNow || c.room || "").toLowerCase() === u.room.toLowerCase())) return say(`That's already in ${u.room} on ${nice(k)}.`);
   const value = (c) => ({ ...idOf(c), room: u.room });
-  return say(`Moves ${u.room === "Online" ? "online" : `to ${/^\d/.test(u.room) ? `room ${u.room}` : u.room}`}, only on ${nice(k)}:`, { plan: { groups: [{ label: nice(k), step: 0, field: "rooms", items: hit.map((c) => ({ ...line(c), on: true, value: value(c) })) }], notes: pastNote([k], today), steps: [{ method: "PUT", path: `/day-changes/${k}/rooms`, body: { rooms: hit.map(value) }, notify: true }], confirm: "room", done: "Done. Everyone sees the new room on Today." } });
+  return say(`Moves ${u.room === "Online" ? "online" : `to ${/^\d/.test(u.room) ? `room ${u.room}` : u.room}`}, only on ${nice(k)}:`, { plan: { groups: [{ label: nice(k), step: 0, field: "rooms", items: hit.map((c) => ({ ...line(c), on: true, value: value(c) })) }], notes: pastNote([k], today), steps: [{ method: "PUT", path: `/day-changes/${k}/rooms`, body: { rooms: hit.map(value) }, notify: true }], confirm: "room", done: "Done. The new room shows on Today." } });
 }
 
-async function deadline({ today, u, askDate, text }) {
+async function deadline({ today, u, askDate, text, personal }) {
   if (!u.dates.length) return askDate(u.type === "assignment" ? "When is it due?" : `When is the ${u.what}?`);
   if (u.dates.length > 1) return say("Tell me one date at a time for this.");
   const s = u.subjects[0], own = u.title || "", bare = new RegExp(`^(the |an? )?${u.what}s?$`, "i").test(own) || !own;
   const title = (bare ? `${s ? `${s.name} ` : ""}${u.what}` : own).slice(0, 150), at = u.time !== null ? time12(clock(u.time)) : null, k = u.dates[0];
-  return say(`${cap(u.type)} for the notice board:`, { plan: { edit: { step: 0, field: "title", label: "Title", value: cap(title) }, facts: [[u.type === "assignment" ? "Due" : "On", `${nice(k)}${at ? `, ${at}` : ""}`], ...(u.batch ? [["For", `batch ${u.batch}`]] : [])], notes: pastNote([k], today), steps: [{ method: "POST", path: "/announcements", body: { title: cap(title), type: u.type, date: k, body: [at ? `${u.type === "assignment" ? "Due by" : "Starts at"} ${at}.` : "", u.batch && !/batch/i.test(title) ? `Batch ${u.batch} only.` : "", u.reason || ""].filter(Boolean).join(" ") || undefined } }], confirm: "Post it", done: "Posted on the notice board.", link: { to: "/notices", label: "See notices" } } });
+  return say(personal ? "A reminder for you:" : `${cap(u.type)} for the notice board:`, { plan: { edit: { step: 0, field: "title", label: "Title", value: cap(title) }, facts: [[u.type === "assignment" ? "Due" : "On", `${nice(k)}${at ? `, ${at}` : ""}`], ...(u.batch ? [["For", `batch ${u.batch}`]] : [])], notes: pastNote([k], today), steps: [{ method: "POST", path: "/announcements", body: { title: cap(title), type: u.type, date: k, body: [at ? `${u.type === "assignment" ? "Due by" : "Starts at"} ${at}.` : "", u.batch && !/batch/i.test(title) ? `Batch ${u.batch} only.` : "", u.reason || ""].filter(Boolean).join(" ") || undefined } }], confirm: personal ? "Save it" : "Post it", done: personal ? "Saved in your reminders." : "Posted on the notice board.", link: { to: "/notices", label: personal ? "See reminders" : "See notices" } } });
 }
 
-async function notice({ today, u }) {
+async function notice({ today, u, personal }) {
   if (!u.title) return say("What should the notice say? Type it like this: notice: bring your ID cards tomorrow.");
   // The title is shown on later days too, so "tomorrow" gets its date
   const k = u.dates[0] || today, title = u.title.replace(/\b(today|tomorrow|day after tomorrow)\b/i, (w) => (u.dates.length === 1 ? `${w} (${nice(k)})` : w)).slice(0, 150);
-  return say("A notice for everyone:", { plan: { edit: { step: 0, field: "title", label: "Notice", value: cap(title) }, facts: [["Date", nice(k)]], notes: pastNote([k], today), steps: [{ method: "POST", path: "/announcements", body: { title: cap(title), type: "notice", date: k } }], confirm: "Post it", done: "Posted on the notice board.", link: { to: "/notices", label: "See notices" } } });
+  return say(personal ? "A reminder for you:" : "A notice for everyone:", { plan: { edit: { step: 0, field: "title", label: "Notice", value: cap(title) }, facts: [["Date", nice(k)]], notes: pastNote([k], today), steps: [{ method: "POST", path: "/announcements", body: { title: cap(title), type: "notice", date: k } }], confirm: personal ? "Save it" : "Post it", done: personal ? "Saved in your reminders." : "Posted on the notice board.", link: { to: "/notices", label: personal ? "See reminders" : "See notices" } } });
 }
 
 async function move(ctx) {
@@ -289,7 +289,7 @@ async function move(ctx) {
   if (clash) notes.push(`${clash.subject} is on the timetable at ${START[clash.slotIndex]} that day.`);
   if (after.holiday) notes.push(`${nice(to)} is marked as off (${after.holiday.name}).`);
   const batches = hit.map((c) => c.batchNumber), lots = batches[0] === null || hit.length >= 4 ? [null] : batches, name = hit[0].subject;
-  return say(`${name} moves:`, { plan: { facts: [["From", `${nice(k)}, ${START[hit[0].slotIndex]}`], ["To", `${nice(to)}, ${startTime ? time12(startTime) : "time not decided"}`], ["For", batches[0] === null ? "the whole class" : `batch ${list(batches.map(String))}`]], notes,
+  return say(`${name} moves:`, { plan: { facts: [["From", `${nice(k)}, ${START[hit[0].slotIndex]}`], ["To", `${nice(to)}, ${startTime ? time12(startTime) : "time not decided"}`], ...(ctx.personal ? [] : [["For", batches[0] === null ? "the whole class" : `batch ${list(batches.map(String))}`]])], notes,
     steps: [{ method: "POST", path: "/day-changes", body: { date: k, classes: hit.map(idOf), reason: `Moved to ${nice(to)}` } },
       ...lots.map((b) => ({ method: "POST", path: "/extra-lectures", body: { date: to, subjectId: hit[0].subjectId, ...(startTime ? { startTime } : {}), ...(b ? { batchNumber: b } : {}), reason: `Moved from ${nice(k)}` } })),
       { method: "POST", path: "/announcements", onlyIfNotify: true, body: { title: `${name} moved from ${nice(k)} to ${nice(to)}${startTime ? `, ${time12(startTime)}` : ""}`.slice(0, 200), type: "notice", date: to } }],

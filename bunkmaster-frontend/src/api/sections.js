@@ -1,4 +1,4 @@
-import { api } from "./client";
+import { api, apiRequest } from "./client";
 
 export function createSection({ branch, year, division, institutionName }) {
   return api.post("/sections", { branch, year, division, institutionName });
@@ -28,3 +28,7 @@ export function updateMyBatch(sectionId, batchNumber) {
 export function removeMember(sectionId, userId) {
   return api.delete(`/sections/${sectionId}/members/${userId}`);
 }
+
+/** "Just for me": a space with one person in it */
+export const createPersonal = (body) => api.post("/sections/personal", body);
+export const deletePersonal = (sectionId, confirm) => apiRequest(`/sections/${sectionId}`, { method: "DELETE", body: { confirm } });

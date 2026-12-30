@@ -72,7 +72,7 @@ function requireSectionRole(allowedRoles = null, sectionIdParam = "sectionId") {
             sectionId,
           },
         },
-        include: { section: { select: { archivedAt: true } } },
+        include: { section: { select: { archivedAt: true, personal: true } } },
       });
 
       if (!membership) {
@@ -104,4 +104,10 @@ function isClassAdmin(role) {
   return role === "cr" || role === "sr";
 }
 
-module.exports = { requireAuth, requireSectionRole, isClassAdmin };
+/** Things that only make sense with other people: importing members, roles, resetting passwords */
+function classOnly(req, res, next) {
+  if (req.membership.section.personal) return res.status(403).json({ error: "This is your personal space, so there's nobody else in it." });
+  return next();
+}
+
+module.exports = { classOnly, requireAuth, requireSectionRole, isClassAdmin };

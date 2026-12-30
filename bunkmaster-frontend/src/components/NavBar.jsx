@@ -21,13 +21,20 @@ const CR_ITEMS = [
   { to: "/admin",          label: "Admin" },
   { to: "/bulk-import",    label: "Import" },
 ];
+const PERSONAL = [
+  { to: "/notices",        label: "Reminders" },
+  { to: "/extra-lectures", label: "Extra lectures" },
+  { to: "/cancellations",  label: "Reschedules" },
+  { to: "/assistant",      label: "Assistant" },
+  { to: "/admin",          label: "Set up" },
+];
 const ACCOUNT = [
   { to: "/sections",        label: "Sections" },
   { to: "/change-password", label: "Password" },
 ];
 
 export default function NavBar() {
-  const { user, activeMembership, memberships, switchSection, logout, isClassAdmin, isPast } = useAuth();
+  const { user, activeMembership, memberships, switchSection, logout, isClassAdmin, isPast, isPersonal } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
@@ -56,7 +63,7 @@ export default function NavBar() {
   if (!user || user.mustChangePassword) return null;
 
   const current = memberships.filter((m) => !m.section.archivedAt);
-  const more = [...MORE, ...(isClassAdmin ? CR_ITEMS : [])];
+  const more = isPersonal ? PERSONAL.filter((i) => isClassAdmin || ["/notices", "/cancellations"].includes(i.to)) : [...MORE, ...(isClassAdmin ? CR_ITEMS : [])];
   const inMore = [...more, ...ACCOUNT].some((i) => pathname.startsWith(i.to));
   const link = (cls) => ({ isActive }) => `${cls}${isActive ? ` ${cls}--active` : ""}`;
 

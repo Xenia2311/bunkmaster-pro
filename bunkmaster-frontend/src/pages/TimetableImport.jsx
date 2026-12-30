@@ -96,7 +96,7 @@ export default function TimetableImport() {
         subjects: used.map((s) => ({ key: s.key, subjectId: s.choice === NEW ? null : s.choice, name: nameOf(s).trim(), shortName: s.short, teacher: s.teacher.trim(), teacherInitials: s.teacherInitials })),
         entries: classes.map((c) => ({ day: c.day, slotIndex: c.slotIndex, hours: c.hours, batch: c.batch, lab: c.lab, key: c.key, teacher: (c.teacher || subOf(c.key).teacher).trim(), room: c.room.trim() })),
       });
-      navigate("/timetable", { state: { saved: filled ? `New timetable saved. It counts from ${formatFriendlyDate(startDate)}, and earlier days keep the old one.` : "Timetable saved. Everyone's Today page uses it now." } });
+      navigate("/timetable", { state: { saved: filled ? `New timetable saved. It counts from ${formatFriendlyDate(startDate)}, and earlier days keep the old one.` : "Timetable saved. Today uses it now." } });
     } catch (err) { setError(err.message); setBusy(false); }
   }
 

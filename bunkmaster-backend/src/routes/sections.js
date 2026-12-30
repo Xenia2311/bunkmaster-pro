@@ -1,14 +1,16 @@
+const crypto = require("crypto");
 const express = require("express");
 const { body, validationResult } = require("express-validator");
 
 const prisma = require("../utils/prisma");
-const { requireAuth, requireSectionRole } = require("../middleware/auth");
+const { requireAuth, requireSectionRole, classOnly } = require("../middleware/auth");
 const { generateJoinCode } = require("../utils/joinCode");
 const { sectionDisplayName } = require("../utils/sectionName");
 const { joins } = require("../middleware/limits");
 const { today, dateOnly } = require("../utils/attendanceSync");
 const { batchForRoll } = require("../utils/batchRanges");
 const { giveOneTimePassword } = require("./passwordReset");
+const { removeSection } = require("./semesters");
 
 const router = express.Router();
 
@@ -23,7 +25,8 @@ function formatSection(s) {
     year:              s.year,
     division:          s.division,
     name:              sectionDisplayName(s),
-    joinCode:          s.joinCode,
+    joinCode:          s.personal ? null : s.joinCode,
+    personal:          s.personal,
     institutionName:   s.institutionName,
     semesterStartDate: s.semesterStartDate,
     semester:          s.semester,
@@ -31,6 +34,54 @@ function formatSection(s) {
     semesterEndDate:   s.semesterEndDate,
   };
 }
+
+const MAX_PERSONAL = 4;
+const blankSlots = (sectionId) => Array.from({ length: 45 }, (_, i) => ({ sectionId, dayOfWeek: Math.floor(i / 9), slotIndex: i % 9, isBreak: i % 9 === 4 }));
+
+/**
+ * POST /sections/personal { title?, semester?, semesterStartDate, batchNumber? }
+ * "Just for me": the same attendance and exam prep, for one person. The owner has the
+ * rep's controls over it, and nobody else can ever be added.
+ */
+router.post("/personal", requireAuth, [
+  body("title").optional({ values: "falsy" }).isString().trim().isLength({ max: 40 }).withMessage("Keep the name under 40 characters."),
+  body("semester").optional({ values: "falsy" }).isString().trim().isLength({ max: 40 }).withMessage("Keep the semester name under 40 characters."),
+  body("semesterStartDate").isISO8601().withMessage("Choose the day your semester started."),
+  body("batchNumber").optional({ values: "falsy" }).isInt({ min: 1, max: 4 }).withMessage("Batches are 1 to 4.").toInt(),
+], async (req, res, next) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    const start = dateOnly(req.body.semesterStartDate);
+    if (Math.abs(start - today()) > 200 * 86400000) return res.status(400).json({ error: "That start date is too far away. Check the year." });
+    const own = await prisma.section.findMany({ where: { personal: true, archivedAt: null, memberships: { some: { userId: req.user.id } } }, select: { title: true } });
+    if (own.length >= MAX_PERSONAL) return res.status(409).json({ error: `You can have ${MAX_PERSONAL} personal spaces. Delete one you no longer use first.` });
+    const title = req.body.title || "Just me";
+    if (own.some((s) => (s.title || "").toLowerCase() === title.toLowerCase())) return res.status(409).json({ error: `You already have a personal space called ${title}. Give this one another name.` });
+    const section = await prisma.$transaction(async (tx) => {
+      // The branch and year columns are required, but nothing shows them for a personal space
+      const s = await tx.section.create({ data: { personal: true, title, branch: "OTHER", year: "First", semester: req.body.semester || null, semesterStartDate: start, joinCode: `me-${crypto.randomUUID()}` } });
+      await tx.sectionMembership.create({ data: { userId: req.user.id, sectionId: s.id, role: "cr", batchNumber: req.body.batchNumber || 1 } });
+      await tx.timetableSlot.createMany({ data: blankSlots(s.id) });
+      return s;
+    });
+    return res.status(201).json({ section: formatSection(section), role: "cr" });
+  } catch (err) { return next(err); }
+});
+
+/** DELETE /sections/:sectionId { confirm: "DELETE" }: a personal space and its past semesters. Classes can't be deleted here. */
+router.delete("/:sectionId", requireAuth, requireSectionRole(["cr"]), async (req, res, next) => {
+  try {
+    if (!req.membership.section.personal) return res.status(403).json({ error: "A class can't be deleted here, because other people's attendance is in it." });
+    if (req.body?.confirm !== "DELETE") return res.status(400).json({ error: "Type DELETE to confirm." });
+    const id = req.params.sectionId;
+    await prisma.$transaction(async (tx) => {
+      for (const p of await tx.section.findMany({ where: { liveSectionId: id }, select: { id: true } })) await removeSection(tx, p.id);
+      await removeSection(tx, id);
+    }, { timeout: 120000, maxWait: 15000 });
+    return res.json({ success: true });
+  } catch (err) { return next(err); }
+});
 
 /**
  * POST /sections
@@ -60,7 +111,7 @@ router.post(
       // One class per college + branch + year + division
       const duplicate = await prisma.section.findFirst({
         where: {
-          branch, year, division, archivedAt: null,
+          branch, year, division, archivedAt: null, personal: false,
           institutionName: institutionName ? { equals: institutionName, mode: "insensitive" } : null,
         },
       });
@@ -90,14 +141,7 @@ router.post(
           data: { userId: req.user.id, sectionId: newSection.id, role: "cr", batchNumber: 1 },
         });
 
-        // Seed empty 5×9 timetable
-        const slots = [];
-        for (let day = 0; day < 5; day++) {
-          for (let slot = 0; slot < 9; slot++) {
-            slots.push({ sectionId: newSection.id, dayOfWeek: day, slotIndex: slot, isBreak: slot === 4 });
-          }
-        }
-        await tx.timetableSlot.createMany({ data: slots });
+        await tx.timetableSlot.createMany({ data: blankSlots(newSection.id) });
 
         return newSection;
       });
@@ -134,7 +178,7 @@ router.post(
       const section = await prisma.section.findUnique({
         where: { joinCode: joinCode.toUpperCase() },
       });
-      if (!section) {
+      if (!section || section.personal) {
         return res.status(404).json({ error: "No class found with that join code" });
       }
 
@@ -216,6 +260,7 @@ router.patch(
   [
     body("semesterStartDate").optional().isISO8601(),
     body("institutionName").optional().trim(),
+    body("title").optional().isString().trim().isLength({ min: 1, max: 40 }).withMessage("Give it a name of up to 40 characters."),
   ],
   async (req, res, next) => {
     try {
@@ -231,6 +276,7 @@ router.patch(
         data: {
           ...(semesterStartDate !== undefined ? { semesterStartDate: dateOnly(semesterStartDate) } : {}),
           ...(institutionName   !== undefined ? { institutionName }                                : {}),
+          ...(req.body.title && req.membership.section.personal ? { title: req.body.title } : {}),
         },
       });
 
@@ -277,7 +323,7 @@ router.patch(
  * POST /sections/:sectionId/members/:userId/reset-password
  * CR/SR: a one-time password for a classmate who is locked out.
  */
-router.post("/:sectionId/members/:userId/reset-password", requireAuth, requireSectionRole(["cr", "sr"]), giveOneTimePassword);
+router.post("/:sectionId/members/:userId/reset-password", requireAuth, requireSectionRole(["cr", "sr"]), classOnly, giveOneTimePassword);
 
 /**
  * DELETE /sections/:sectionId/members/:userId
@@ -292,6 +338,7 @@ router.delete("/:sectionId/members/:userId", requireAuth, requireSectionRole(nul
     }
     const target = await prisma.sectionMembership.findUnique({ where: { userId_sectionId: { userId, sectionId } } });
     if (!target) return res.status(404).json({ error: "Member not found in this class" });
+    if (req.membership.section.personal) return res.status(400).json({ error: "Delete the personal space instead of leaving it." });
     if (target.role === "cr" && (await isLastRep(sectionId, userId))) {
       return res.status(400).json({ error: "This is the only class rep. Make someone else CR first." });
     }
@@ -313,6 +360,7 @@ router.patch(
   "/:sectionId/members/:userId",
   requireAuth,
   requireSectionRole(["cr", "sr"]),
+  classOnly,
   [
     body("role").optional().isIn(["student", "cr", "sr"]),
     body("batchNumber").optional().isInt({ min: 1, max: 4 }),

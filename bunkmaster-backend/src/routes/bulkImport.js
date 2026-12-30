@@ -2,7 +2,7 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const { body, validationResult } = require("express-validator");
 const prisma = require("../utils/prisma");
-const { requireAuth, requireSectionRole } = require("../middleware/auth");
+const { requireAuth, requireSectionRole, classOnly } = require("../middleware/auth");
 
 const { batchForRoll } = require("../utils/batchRanges");
 const { tempPassword } = require("../utils/tempPassword");
@@ -23,7 +23,7 @@ const SALT_ROUNDS = 10;
 router.post(
   "/",
   requireAuth,
-  requireSectionRole(["cr", "sr"]),
+  requireSectionRole(["cr", "sr"]), classOnly,
   [
     body("members").isArray({ min: 1, max: 200 }),
     body("members.*.name").trim().notEmpty(),

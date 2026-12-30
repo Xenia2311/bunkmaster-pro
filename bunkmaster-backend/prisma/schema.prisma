@@ -87,6 +87,9 @@ model Section {
   division          String? // e.g. "A", "B" when a year has several sections
   institutionName   String?
   joinCode          String       @unique
+  // "Just for me": one student keeping their own record. Nobody can join, and title is its name
+  personal          Boolean      @default(false)
+  title             String?
   semesterStartDate DateTime?    @db.Date
   semester          String? // e.g. "Semester 5"
   // A finished semester is kept as its own read-only section, linked to the class it came from

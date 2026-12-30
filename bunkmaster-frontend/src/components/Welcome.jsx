@@ -19,7 +19,7 @@ export default function Welcome({ children, story = false }) {
             <Words as="span">Miss a class.</Words>
             <span className="land__line"><Words as="span" delay={260}>Not the mark.</Words><Pen mark="underline" color="yellow" width={9} delay={900} /></span>
           </h1>
-          <p>Live attendance and exam prep for your class, worked out from your own timetable and past papers.</p>
+          <p>Live attendance and exam prep, for you or your whole class, worked out from your own timetable and past papers.</p>
         </div>
         <div className="land__float" aria-hidden="true">
           <div className="note note--a"><span>DBMS</span><b>82%</b><Pen mark="circle" color="red" width={5} delay={1100} /></div>
@@ -38,7 +38,7 @@ export default function Welcome({ children, story = false }) {
             <Fill className="fill--wide">Seventy-five percent. That's the line. BunkMaster counts every class, so you always know which side of it you're on.</Fill>
           </section>
           <section className="land__list">
-            {[["Attendance", "Tick yourself in, or let your class rep mark everyone. The percentage updates by itself.", "tick", "green"],
+            {[["Attendance", "Track it on your own, or let your class rep mark everyone. The percentage updates by itself.", "tick", "green"],
               ["Timetable", "Cancelled, moved and extra lectures change your numbers the moment they're added.", "arrow", "blue"],
               ["Exam prep", "Upload past papers and notes. See what keeps getting asked, and which page to read.", "circle", "red"],
               ["Study plan", "Add your exam dates. Miss a day, and the plan rearranges itself around what's left.", "scribble", "yellow"]].map(([t, d, m, c]) => (

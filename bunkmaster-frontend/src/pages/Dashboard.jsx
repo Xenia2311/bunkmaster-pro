@@ -35,7 +35,7 @@ export default function Dashboard() {
       setStats(data.stats);
     } catch (err) {
       if (err instanceof ApiError && err.status === 400 && /semesterStartDate/i.test(err.message)) {
-        setError("Your CR/SR hasn't set a semester start date yet. Head to Admin → Section to set it.");
+        setError("No semester start date is set yet. A class rep can add it in Admin.");
       } else {
         setError(err.message);
       }

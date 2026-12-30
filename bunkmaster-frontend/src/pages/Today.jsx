@@ -40,7 +40,7 @@ function sortMembers(members) {
 }
 
 export default function Today() {
-  const { activeSectionId, activeMembership, isClassAdmin, isPast } = useAuth();
+  const { activeSectionId, activeMembership, isClassAdmin, isPast, isPersonal } = useAuth();
   // A finished semester opens on its last day
   const ended = isPast && activeMembership.section.semesterEndDate ? String(activeMembership.section.semesterEndDate).slice(0, 10) : null;
   const today = ended && ended < todayISO() ? ended : todayISO();
@@ -316,7 +316,7 @@ export default function Today() {
           <input type="date" className="input today-jump" aria-label="Go to a date" value={date} max={today}
             onChange={(e) => { if (e.target.value && e.target.value <= today) { setDate(e.target.value); setBulkState({}); setSaveSuccess(false); setIsHoliday(false); setHolidayName(""); } }} />
           {isClassAdmin && !changing && !adding && <><button className={`btn btn--sm ${paused ? "btn--primary" : "btn--ghost"}`} onClick={() => setAdding(true)}>Add lectures</button><button className="btn btn--ghost btn--sm" onClick={() => setChanging(true)}>Something changed?</button></>}
-          {isClassAdmin && (
+          {isClassAdmin && !isPersonal && (
             <button
               className={`btn btn--sm ${crMode ? "btn--caution" : "btn--primary"}`}
               onClick={() => { setCrMode((v) => !v); setBulkState({}); setSaveSuccess(false); }}
@@ -362,7 +362,7 @@ export default function Today() {
                       <b>{r.slotIndex !== null ? TIME_SLOTS[r.slotIndex] : r.extra?.startTime || "Extra lecture"}</b>
                       {[r.extra?.startTime && "extra lecture", r.extra?.online && "online", r.teacher, r.room && !r.roomNow && `usually ${r.room}`, r.extra?.reason].filter(Boolean).map((x) => `, ${x}`)}
                       {r.roomNow && <span className="room-now">{r.roomNow}{r.room && <s>{r.room}</s>}</span>}
-                      {r.markedByCR && <span className="today__cr-badge">CR</span>}
+                      {r.markedByCR && !isPersonal && <span className="today__cr-badge">CR</span>}
                     </div>
                   </div>
                   <div className="today-row__right">

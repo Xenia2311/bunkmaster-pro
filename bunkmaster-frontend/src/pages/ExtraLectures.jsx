@@ -16,7 +16,7 @@ import "./ExtraLectures.css";
 import "../components/Everyday.css";
 
 export default function ExtraLectures() {
-  const { activeSectionId, isClassAdmin } = useAuth();
+  const { activeSectionId, isClassAdmin, isPersonal } = useAuth();
   const [extras, setExtras]     = useState([]);
   const [members, setMembers]   = useState([]);
   const [subjects, setSubjects] = useState([]);
@@ -142,19 +142,19 @@ export default function ExtraLectures() {
                   <div className="el-card__subject">{e.subject.name}</div>
                   <div className="hint">{[`${formatFriendlyDate(e.date)}${e.startTime ? ` at ${e.startTime}` : ""}`, e.online && "online", e.batchNumber && `batch ${e.batchNumber}`].filter(Boolean).join(", ")}</div>
                   {e.reason && <p className="el-card__reason">"{e.reason}"</p>}
-                  <div className="el-card__summary">
+                  <div className="el-card__summary">{isPersonal ? <span className={`stat-pill stat-pill--${e.summary.attended ? "go" : e.summary.missed ? "signal" : "caution"}`}>{e.summary.attended ? "Attended" : e.summary.missed ? "Missed" : "Not marked"}</span> : <>
                     <span className="stat-pill stat-pill--go">{e.summary.attended} present</span>
                     <span className="stat-pill stat-pill--signal">{e.summary.missed} absent</span>
-                    {e.summary.unmarked > 0 && <span className="stat-pill stat-pill--caution">{e.summary.unmarked} not marked</span>}
+                    {e.summary.unmarked > 0 && <span className="stat-pill stat-pill--caution">{e.summary.unmarked} not marked</span>}</>}
                   </div>
                 </div>
                 <div className="el-card__actions">
-                  <button
+                  {isPersonal ? e.attendance.slice(0, 1).map((a) => [["attended", "Attended", "btn--go"], ["missed", "Missed", "btn--primary"]].map(([v, l, c]) => <button key={v} className={`btn btn--sm ${a.status === v ? c : "btn--ghost"}`} onClick={() => handleAttendanceEdit(e.id, a.recordId, v)}>{l}</button>)) : <button
                     className="btn btn--ghost btn--sm"
                     onClick={() => setExpandedId(expandedId === e.id ? null : e.id)}
                   >
                     {expandedId === e.id ? "Hide attendance" : e.summary.unmarked ? "Mark attendance" : "View or edit"}
-                  </button>
+                  </button>}
                   <button className="btn btn--ghost btn--sm" onClick={() => handleDelete(e.id)}>
                     Delete
                   </button>
@@ -203,7 +203,8 @@ export default function ExtraLectures() {
 }
 
 function ExtraLectureForm({ sectionId, members, subjects, onSaved, onError }) {
-  const [f, setF] = useState({ date: todayISO(), startTime: "", subjectId: "", batchNumber: "", online: false, reason: "", notify: true });
+  const { isPersonal } = useAuth();
+  const [f, setF] = useState({ date: todayISO(), startTime: "", subjectId: "", batchNumber: "", online: false, reason: "", notify: !isPersonal });
   const [later, setLater] = useState(false);
   const [attendance, setAttendance] = useState({});
   const [saving, setSaving] = useState(false);
@@ -215,8 +216,11 @@ function ExtraLectureForm({ sectionId, members, subjects, onSaved, onError }) {
   const marked = people.filter((m) => attendance[m.userId]).length;
   const markAll = (status) => setAttendance(Object.fromEntries(people.map((m) => [m.userId, status])));
 
+  const mine = isPersonal && people[0] ? attendance[people[0].userId] : null;
+
   async function handleSubmit(e) {
     e.preventDefault();
+    if (isPersonal && marking && !mine) { onError("Say whether you were there, or tick Mark attendance later."); return; }
     onError(null); setSaving(true);
     try {
       const res = await createExtraLecture(sectionId, {
@@ -234,15 +238,17 @@ function ExtraLectureForm({ sectionId, members, subjects, onSaved, onError }) {
         <div className="field"><label htmlFor="el-sub">Subject</label><select id="el-sub" value={f.subjectId} onChange={(e) => set({ subjectId: e.target.value })} required><option value="">Choose a subject</option>{subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
         <div className="field"><label htmlFor="el-date">Date</label><input id="el-date" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} required /></div>
         <div className="field"><label htmlFor="el-time">Starts at</label><input id="el-time" type="time" value={f.startTime} onChange={(e) => set({ startTime: e.target.value })} /></div>
-        <div className="field"><label htmlFor="el-batch">Who is it for?</label><select id="el-batch" value={f.batchNumber} onChange={(e) => set({ batchNumber: e.target.value })}><option value="">Whole class</option>{[1, 2, 3, 4].map((b) => <option key={b} value={b}>Batch {b}</option>)}</select></div>
+        {!isPersonal && <div className="field"><label htmlFor="el-batch">Who is it for?</label><select id="el-batch" value={f.batchNumber} onChange={(e) => set({ batchNumber: e.target.value })}><option value="">Whole class</option>{[1, 2, 3, 4].map((b) => <option key={b} value={b}>Batch {b}</option>)}</select></div>}
         <div className="field"><label htmlFor="el-why">Note (optional)</label><input id="el-why" value={f.reason} maxLength={200} onChange={(e) => set({ reason: e.target.value })} placeholder="Meeting link or room" /></div>
       </div>
       <div className="el-form__checks">
         <label className="check"><input type="checkbox" checked={f.online} onChange={(e) => set({ online: e.target.checked })} />It's online</label>
-        <label className="check"><input type="checkbox" checked={f.notify} onChange={(e) => set({ notify: e.target.checked })} />Post it on the notice board too</label>
+        {!isPersonal && <label className="check"><input type="checkbox" checked={f.notify} onChange={(e) => set({ notify: e.target.checked })} />Post it on the notice board too</label>}
         {!future && <label className="check"><input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} />Mark attendance later</label>}
       </div>
-      {!marking ? <p className="hint">It appears on everyone's Today page that day. It counts once it's marked, by you here or by each student.</p> : (
+      {marking && isPersonal ? (
+        <fieldset className="kinds">{[["attended", "I was there"], ["missed", "I missed it"]].map(([v, l]) => <label key={v} className={mine === v ? "is-on" : ""}><input type="radio" name="el-me" checked={mine === v} onChange={() => markAll(v)} />{l}</label>)}</fieldset>
+      ) : !marking ? <p className="hint">{isPersonal ? "It appears on Today that day. It counts once you mark it." : "It appears on everyone's Today page that day. It counts once it's marked, by you here or by each student."}</p> : (
         <div className="el-attendance">
           <div className="el-attendance__header">
             <div className="hint">{marked} of {people.length} marked. Anyone left blank is saved as absent.</div>

@@ -1,3 +1,4 @@
+import { useAuth } from "../context/AuthContext";
 import { useEffect, useState } from "react";
 import { createAnnouncement } from "../api/announcements";
 import { createExtraLecture } from "../api/extraLectures";
@@ -10,6 +11,7 @@ let nextId = 1;
 
 /** Say what is really being taught on a day: tap the subjects, times fill themselves in */
 export default function DayLectures({ sectionId, startDate, onDone, onClose }) {
+  const { isPersonal } = useAuth();
   const [subjects, setSubjects] = useState(null);
   const [date, setDate] = useState(startDate);
   const [rows, setRows] = useState([]);
@@ -45,17 +47,17 @@ export default function DayLectures({ sectionId, startDate, onDone, onClose }) {
       {error && <div className="error-banner" role="alert">{error}</div>}
       <div className="field"><label htmlFor="dl-date">Day</label><input id="dl-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></div>
       <div><p className="label" style={{ marginBottom: 8 }}>Tap each lecture, in order. Tap twice for two hours.</p>
-        <div className="chips">{subjects?.map((s) => <button key={s.id} type="button" onClick={() => add(s)}>{s.name}</button>)}{subjects?.length === 0 && <p>No subjects yet. Add them in Admin.</p>}</div></div>
+        <div className="chips">{subjects?.map((s) => <button key={s.id} type="button" onClick={() => add(s)}>{s.name}</button>)}{subjects?.length === 0 && <p>No subjects yet. Add them in {isPersonal ? "Set up" : "Admin"}.</p>}</div></div>
       {rows.length > 0 && (
         <ul className="picked">{rows.map((r) => (
           <li key={r.id}><strong>{r.subject.name}</strong>
             <select className="input" aria-label={`Time of ${r.subject.name}`} value={r.time} onChange={(e) => patch(r.id, { time: e.target.value })}><option value="">No time</option>{TIMES.map((t) => <option key={t}>{t}</option>)}</select>
-            <select className="input" aria-label={`Who has ${r.subject.name}`} value={r.batch} onChange={(e) => patch(r.id, { batch: e.target.value })}><option value="">Whole class</option>{[1, 2, 3, 4].map((b) => <option key={b} value={b}>Batch {b}</option>)}</select>
+            {!isPersonal && <select className="input" aria-label={`Who has ${r.subject.name}`} value={r.batch} onChange={(e) => patch(r.id, { batch: e.target.value })}><option value="">Whole class</option>{[1, 2, 3, 4].map((b) => <option key={b} value={b}>Batch {b}</option>)}</select>}
             <input className="input" aria-label={`Room of ${r.subject.name}`} placeholder="Room or link" maxLength={200} value={r.room} onChange={(e) => patch(r.id, { room: e.target.value })} />
             <button type="button" className="btn btn--link" onClick={() => setRows(rows.filter((x) => x.id !== r.id))}>Remove</button></li>
         ))}</ul>
       )}
-      <label className="check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Post it on the notice board too</label>
+      {!isPersonal && <label className="check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Post it on the notice board too</label>}
       <button className="btn btn--primary" disabled={busy || !rows.length}>{busy ? "Adding…" : rows.length ? `Add ${rows.length} ${rows.length === 1 ? "lecture" : "lectures"}` : "Add lectures"}</button>
     </form>
   );

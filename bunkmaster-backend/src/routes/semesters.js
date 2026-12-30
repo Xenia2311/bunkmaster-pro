@@ -65,13 +65,13 @@ router.post("/", [
     const result = await prisma.$transaction(async (tx) => {
       await lock(tx, sectionId);
       const live = await tx.section.findUnique({ where: { id: sectionId } });
-      if (!(await tx.subject.count({ where: { sectionId } }))) throw fail(409, "There are no subjects to put away, so this class is ready for the new semester.");
+      if (!(await tx.subject.count({ where: { sectionId } }))) throw fail(409, "There are no subjects to put away, so it's ready for the new semester.");
       if (live.semesterStartDate && start <= live.semesterStartDate) throw fail(400, "The new semester has to start after the current one did.");
-      if (year && year !== live.year && (await tx.section.count({ where: { id: { not: sectionId }, archivedAt: null, branch: live.branch, year, division: live.division, institutionName: live.institutionName ? { equals: live.institutionName, mode: "insensitive" } : null } }))) throw fail(409, "Another class already uses that branch, year and division.");
+      if (!live.personal && year && year !== live.year && (await tx.section.count({ where: { id: { not: sectionId }, archivedAt: null, personal: false, branch: live.branch, year, division: live.division, institutionName: live.institutionName ? { equals: live.institutionName, mode: "insensitive" } : null } }))) throw fail(409, "Another class already uses that branch, year and division.");
 
       const dayBefore = new Date(start.getTime() - DAY), end = dayBefore < now ? dayBefore : now;
       const old = await tx.section.create({ data: {
-        branch: live.branch, year: live.year, division: live.division, institutionName: live.institutionName, batchRanges: live.batchRanges ?? undefined, timetableFrom: live.timetableFrom, pausedFrom: live.pausedFrom,
+        branch: live.branch, year: live.year, division: live.division, institutionName: live.institutionName, personal: live.personal, title: live.title, batchRanges: live.batchRanges ?? undefined, timetableFrom: live.timetableFrom, pausedFrom: live.pausedFrom,
         semester: oldName || live.semester, semesterStartDate: live.semesterStartDate, semesterEndDate: end, archivedAt: new Date(), liveSectionId: sectionId,
         joinCode: `past-${crypto.randomUUID()}`, // join codes are upper case, so nobody can join this
       } });
@@ -130,3 +130,4 @@ router.delete("/:pastId", async (req, res, next) => {
   } catch (err) { answer(err, res, next); }
 });
 module.exports = router;
+module.exports.removeSection = removeSection;

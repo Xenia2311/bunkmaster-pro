@@ -118,3 +118,11 @@
     width: 100%;
   }
 }
+
+.who { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; margin: 8px 0 28px; }
+.who button { text-align: left; border: 0; border-radius: var(--r-xl); padding: 30px 28px 34px; min-height: 230px; display: flex; flex-direction: column; justify-content: space-between; gap: 26px; cursor: pointer; transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.2, 1); }
+.who button:hover { transform: rotate(-0.8deg) translateY(-4px); } .who__class:hover { transform: rotate(0.8deg) translateY(-4px) !important; }
+.who strong { font: 700 clamp(2rem, 4.6vw, 3rem)/1 var(--font-display); letter-spacing: -0.055em; } .who span { line-height: 1.5; max-width: 40ch; }
+.who__me { background: var(--pen-yellow); color: #141414; } .who__class { background: #141414; color: #fafaf5; }
+.just-me { display: grid; gap: 14px; } .just-me .btn--primary { justify-self: start; } .just-me .just-me__today { padding: 0; font-size: inherit; text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { .who button:hover { transform: none !important; } }
