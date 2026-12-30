@@ -33,13 +33,7 @@ Demo logins: `asha@demo.example` (class rep) and `chitra@demo.example` (student)
 
 Keep the same GitHub repo, Render service, Vercel project and Supabase database. Nothing needs to be created again.
 
-1. **Change the leaked secrets.** Old commits contain the database password and `JWT_SECRET`. In Supabase, reset the database password. In Render, open the backend's Environment page and set:
-   - `DATABASE_URL`: the new **Session pooler** string from Supabase (Connect > Session pooler, ends in port 5432)
-   - `JWT_SECRET`: a new long random string (everyone logs in again once)
-   - `CORS_ORIGIN`: `https://bunkmaster-pro.vercel.app` (leave as it is)
-
-   Put the same `DATABASE_URL` and `JWT_SECRET` in your local `bunkmaster-backend/.env`. There, set `CORS_ORIGIN="http://localhost:5173"` so the app also works on your computer.
-2. **Back up** the database. Supabase's Free plan has no automatic backups, so run this in the SQL Editor. It copies every table into a separate schema:
+1. **Back up** the database. Supabase's Free plan has no automatic backups, so run this in the SQL Editor. It copies every table into a separate schema:
    ```sql
    create schema backup_before_update;
    do $$
@@ -51,15 +45,15 @@ Keep the same GitHub repo, Render service, Vercel project and Supabase database.
    end $$;
    select count(*) as tables_backed_up from pg_tables where schemaname = 'backup_before_update';
    ```
-3. **Copy the files.** Copy the two folders over the ones in your repo and choose Replace. Keep your `.git` folder and `.env` files. Delete `src/middleware/auth (2).js` and `src/middleware/errorHandler (2).js` in the backend.
-4. **Update the tables**, before pushing. In `bunkmaster-backend`:
+2. **Copy the files.** Copy the two folders over the ones in your repo and choose Replace. Keep your `.git` folder and `.env` files. Delete `src/middleware/auth (2).js` and `src/middleware/errorHandler (2).js` in the backend.
+3. **Update the tables**, before pushing. In `bunkmaster-backend`:
    ```bash
    npm install
    npx prisma migrate status   # lists what is still to be applied; the newest is room_changes
    npx prisma migrate deploy
    ```
    If `status` shows anything else, stop and sort that out first. The current live app keeps working after this step.
-5. **Push on a branch first**, try it, then merge into `main`. Render and Vercel redeploy from `main` if auto-deploy is on.
+4. **Push on a branch first**, try it, then merge into `main`. Render and Vercel redeploy from `main` if auto-deploy is on.
 
 If Supabase says port 6543 (Transaction pooler), Prisma needs `?pgbouncer=true` at the end and migrations won't run through it. The Session pooler avoids both problems.
 
