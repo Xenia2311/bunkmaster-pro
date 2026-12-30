@@ -88,6 +88,11 @@ model Section {
   institutionName   String?
   joinCode          String       @unique
   semesterStartDate DateTime?    @db.Date
+  semester          String? // e.g. "Semester 5"
+  // A finished semester is kept as its own read-only section, linked to the class it came from
+  archivedAt        DateTime?
+  semesterEndDate   DateTime?    @db.Date
+  liveSectionId     String?
   batchRanges       Json? // [{ from, to, batch }] by roll number, also used for people who join later
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
@@ -105,6 +110,7 @@ model Section {
 
   // Uniqueness (institution + branch + year + division) is checked in routes/sections.js
   @@index([branch, year])
+  @@index([liveSectionId])
 }
 
 enum SectionRole {

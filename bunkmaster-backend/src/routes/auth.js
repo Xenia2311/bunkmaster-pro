@@ -108,14 +108,15 @@ router.get("/me", requireAuth, async (req, res, next) => {
       where: { userId: req.user.id },
       include: {
         section: {
-          select: { id: true, branch: true, year: true, division: true, joinCode: true, institutionName: true },
+          select: { id: true, branch: true, year: true, division: true, joinCode: true, institutionName: true, semester: true, archivedAt: true, semesterStartDate: true, semesterEndDate: true, liveSectionId: true },
         },
       },
     });
 
     res.json({
       user: { id: req.user.id, email: req.user.email, name: req.user.name, mustChangePassword: req.user.mustChangePassword },
-      memberships: memberships.map((m) => ({
+      // The current class first, then finished semesters, newest first
+      memberships: memberships.sort((a, b) => (a.section.archivedAt?.getTime() ?? Infinity) === (b.section.archivedAt?.getTime() ?? Infinity) ? 0 : (b.section.archivedAt?.getTime() ?? Infinity) - (a.section.archivedAt?.getTime() ?? Infinity)).map((m) => ({
         sectionId:   m.sectionId,
         section: {
           ...m.section,

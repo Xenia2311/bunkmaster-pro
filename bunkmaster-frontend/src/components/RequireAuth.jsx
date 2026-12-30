@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import "./Everyday.css";
 
 /**
  * Wraps routes that require authentication. Redirects to /login if no
@@ -46,7 +47,7 @@ export function RequireAuth() {
  * Redirects to /sections if they have none.
  */
 export function RequireSection() {
-  const { activeSectionId, loading } = useAuth();
+  const { activeSectionId, activeMembership, memberships, isPast, switchSection, loading } = useAuth();
 
   if (loading) return null;
 
@@ -54,5 +55,14 @@ export function RequireSection() {
     return <Navigate to="/sections" replace />;
   }
 
-  return <Outlet />;
+  const live = isPast && memberships.find((m) => m.sectionId === activeMembership.section.liveSectionId);
+  return (
+    <>
+      {isPast && (
+        <div className="past-bar"><div role="status"><p><strong>{activeMembership.section.semester || "An earlier semester"}</strong> is finished. You can look around, but not change anything.</p>
+          {live && <button className="btn btn--sm" onClick={() => switchSection(live.sectionId)}>Back to {live.section.semester || "this semester"}</button>}</div></div>
+      )}
+      <Outlet key={activeSectionId} />
+    </>
+  );
 }

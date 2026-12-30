@@ -28,3 +28,8 @@ export const giveOneTimePassword = (s, userId) => api.post(at(s, `/members/${use
 export const resetAvailable = () => apiRequest("/auth/reset-available", { auth: false });
 export const forgotPassword = (email) => apiRequest("/auth/forgot-password", { method: "POST", body: { email }, auth: false });
 export const resetPassword = (token, password) => apiRequest("/auth/reset-password", { method: "POST", body: { token, password }, auth: false });
+
+export const getSemesters = (s) => api.get(at(s, "/semesters"));
+export const startSemester = (s, body) => api.post(at(s, "/semesters"), body);
+export const restoreSemester = (s, pastId) => api.post(at(s, `/semesters/${pastId}/restore`));
+export const deleteSemester = (s, pastId, confirm) => apiRequest(at(s, `/semesters/${pastId}`), { method: "DELETE", body: { confirm } });

@@ -45,3 +45,22 @@
   .today-row__right { width: 100%; }
 }
 @media (max-width: 860px) { .imp__save { bottom: 92px; } }
+
+.quick { display: grid; gap: 10px; }
+.quick__row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: stretch; }
+.quick__pick { display: flex; background: var(--ink-2); border-radius: 999px; padding: 4px; }
+.quick__pick label { position: relative; display: flex; align-items: center; padding: 8px 15px; border-radius: 999px; cursor: pointer; font-weight: 600; font-size: 0.92rem; white-space: nowrap; }
+.quick__pick input { position: absolute; opacity: 0; } .quick__pick .is-on { background: var(--pen-yellow); color: #141414; }
+.quick__pick label:focus-within { outline: 2.5px solid var(--pen-blue); outline-offset: 2px; }
+.quick textarea { resize: vertical; min-height: 46px; line-height: 1.5; font-size: 1rem; }
+.quick__say p { line-height: 1.45; } .quick__say b { color: var(--paper); font-weight: 600; }
+.input.today-jump { width: auto; padding: 6px 12px; border-radius: 999px; font-size: 0.86rem; min-height: 35px; }
+
+.btn--danger { background: var(--signal); color: #fff; } .btn--danger:hover:not(:disabled) { background: var(--signal-2); }
+.sem { display: grid; gap: 18px; } .sem__choice { border: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; } .sem__choice legend { margin-bottom: 8px; }
+.sem__choice label { display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px; border: 1px solid var(--line-3); border-radius: var(--r-md); cursor: pointer; color: var(--ghost-2); line-height: 1.45; } .sem__choice b { display: block; color: var(--paper); }
+.sem__choice label.is-on { border-color: var(--paper); box-shadow: inset 0 0 0 1px var(--paper); } .sem__choice input { margin-top: 4px; flex-shrink: 0; }
+.sem .subj__edit { padding: 0; } .sem__past h4 { font-size: 1rem; } .sem__past .subj__top { flex-wrap: wrap; } .sem__past .subj__top > div { flex: 1 1 220px; }
+.past-bar { max-width: var(--max-w); margin: 14px auto 0; padding: 0 24px; } .past-bar > div { background: var(--pen-yellow); color: #141414; border-radius: 18px; padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; } .past-bar p { color: #141414; } .past-bar .btn { background: #141414; color: #fff; }
+.section-past { margin-bottom: 28px; } .section-past h2 { margin-bottom: 10px; }
+@media (max-width: 640px) { .quick__row { grid-template-columns: 1fr; } .quick__pick label { flex: 1; justify-content: center; } .past-bar { padding: 0 14px; } }

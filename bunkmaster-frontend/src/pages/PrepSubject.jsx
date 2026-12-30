@@ -21,7 +21,7 @@ const EXAMS = { end: "End semester", mid: "Mid semester", class: "Class test" };
 
 export default function PrepSubject() {
   const { subjectId } = useParams();
-  const { activeSectionId } = useAuth();
+  const { activeSectionId, isPast } = useAuth();
   const [params, setParams] = useSearchParams();
   const tab = TABS.some(([t]) => t === params.get("tab")) ? params.get("tab") : "topics";
   const exam = params.get("exam") || "";
@@ -78,7 +78,7 @@ export default function PrepSubject() {
               {Object.entries(EXAMS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           )}
-          {!uploading && <button className="btn btn--primary" onClick={() => setUploading(true)}>Upload a file</button>}
+          {!uploading && !isPast && <button className="btn btn--primary" onClick={() => setUploading(true)}>Upload a file</button>}
         </div>
       </div>
       {error && <div className="error-banner">{error}</div>}
@@ -97,7 +97,7 @@ export default function PrepSubject() {
           <div className="empty">
             <h2>{hasTopics ? "This needs past papers" : exam ? "No papers for this exam yet" : "Upload something to start"}</h2>
             <p>{hasTopics ? "Practice papers are built from real past questions. Your topics and study plan work without them." : "Past papers show what gets asked, and 3 or more work best. With only a syllabus or notes you still get topics and a study plan."}</p>
-            <button className="btn btn--primary" onClick={() => setUploading(true)}>Upload a file</button>
+            {!isPast && <button className="btn btn--primary" onClick={() => setUploading(true)}>Upload a file</button>}
           </div>
         ) : tab === "practice" ? <Practice data={data} />
               : <Syllabus data={data} />}

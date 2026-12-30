@@ -15,7 +15,7 @@ import "./Dashboard.css";
 const DEFAULT_TARGET = 75;
 
 export default function Dashboard() {
-  const { activeSectionId, activeMembership, user, patchMembership } = useAuth();
+  const { activeSectionId, activeMembership, user, patchMembership, isPast } = useAuth();
   const target = activeMembership?.targetPercent ?? DEFAULT_TARGET;
   const [typed, setTyped] = useState(String(target));
   useEffect(() => { setTyped(String(target)); }, [target, activeSectionId]);
@@ -72,7 +72,7 @@ export default function Dashboard() {
   }, [stats, target]);
 
   const zone  = getZone(overall.pct, target);
-  const quip  = useMemo(() => stats.length ? getQuip(overall.pct, target) : "Add subjects to get started.", [overall.pct, target, stats.length]);
+  const quip  = useMemo(() => stats.length ? (overall.conducted ? getQuip(overall.pct, target) : "Clean slate.") : "Add subjects to get started.", [overall.pct, overall.conducted, target, stats.length]);
 
   const greeting = () => {
     const h = new Date().getHours();
@@ -95,9 +95,9 @@ export default function Dashboard() {
         <Words as="p" className="dash-hello">{`${greeting()}${user ? `, ${user.name.split(" ")[0]}` : ""}`}</Words>
         <div className="dash-top__actions">
           <label className="dash-target">My target
-            <input type="number" inputMode="numeric" min="1" max="100" value={typed} onChange={(e) => setTyped(e.target.value)} onBlur={commitTarget} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} aria-label="My target percentage" />%
+            <input type="number" inputMode="numeric" min="1" max="100" value={typed} disabled={isPast} onChange={(e) => setTyped(e.target.value)} onBlur={commitTarget} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} aria-label="My target percentage" />%
           </label>
-          <button className="btn btn--ghost" onClick={handleSync} disabled={syncing}>{syncing ? "Syncing…" : "Sync"}</button>
+          {!isPast && <button className="btn btn--ghost" onClick={handleSync} disabled={syncing}>{syncing ? "Syncing…" : "Sync"}</button>}
         </div>
       </div>
 
@@ -137,7 +137,7 @@ export default function Dashboard() {
         </section>
       )}
 
-      {!loading && stats.length > 0 && (
+      {!loading && stats.length > 0 && !isPast && (
         <section className="dash-next">
           <span className="dash-next__line"><Words as="h2">Exams don't bunk.</Words><Pen mark="underline" color="yellow" width={8} delay={500} /></span>
           <p>See what keeps getting asked, and what to study today.</p>

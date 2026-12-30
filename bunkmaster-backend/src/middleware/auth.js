@@ -72,10 +72,15 @@ function requireSectionRole(allowedRoles = null, sectionIdParam = "sectionId") {
             sectionId,
           },
         },
+        include: { section: { select: { archivedAt: true } } },
       });
 
       if (!membership) {
         return res.status(403).json({ error: "You are not a member of this section" });
+      }
+
+      if (membership.section.archivedAt && !["GET", "HEAD"].includes(req.method)) {
+        return res.status(403).json({ error: "This semester is finished, so it can only be viewed." });
       }
 
       if (allowedRoles && !allowedRoles.includes(membership.role)) {

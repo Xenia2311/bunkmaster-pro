@@ -26,6 +26,9 @@ function formatSection(s) {
     joinCode:          s.joinCode,
     institutionName:   s.institutionName,
     semesterStartDate: s.semesterStartDate,
+    semester:          s.semester,
+    archived:          Boolean(s.archivedAt),
+    semesterEndDate:   s.semesterEndDate,
   };
 }
 
@@ -57,7 +60,7 @@ router.post(
       // One class per college + branch + year + division
       const duplicate = await prisma.section.findFirst({
         where: {
-          branch, year, division,
+          branch, year, division, archivedAt: null,
           institutionName: institutionName ? { equals: institutionName, mode: "insensitive" } : null,
         },
       });

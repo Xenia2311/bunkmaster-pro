@@ -9,6 +9,7 @@ import {
 import { getMembers } from "../api/attendance";
 import { listSubjects } from "../api/subjects";
 import { todayISO, formatFriendlyDate } from "../utils/dates";
+import QuickMark from "../components/QuickMark";
 import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./ExtraLectures.css";
@@ -247,6 +248,7 @@ function ExtraLectureForm({ sectionId, members, subjects, onSaved, onError }) {
             <div className="hint">{marked} of {people.length} marked. Anyone left blank is saved as absent.</div>
             <div style={{ display: "flex", gap: 8 }}><button type="button" className="btn btn--sm btn--go" onClick={() => markAll("attended")}>All present</button><button type="button" className="btn btn--sm btn--primary" onClick={() => markAll("missed")}>All absent</button></div>
           </div>
+          <QuickMark key={f.batchNumber} id="extra" members={people} marks={attendance} onMarks={(m) => setAttendance((p) => ({ ...p, ...m }))} />
           <div className="el-attendance__grid">
             {people.map((m) => {
               const val = attendance[m.userId] || "", pick = (status) => setAttendance((p) => ({ ...p, [m.userId]: status }));

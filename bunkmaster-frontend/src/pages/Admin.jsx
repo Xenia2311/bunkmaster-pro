@@ -9,6 +9,7 @@ import { updateMember } from "../api/sections";
 import { addSubjects, getBatchRanges, saveBatchRanges } from "../api/everyday";
 import { readSubjectList } from "../utils/subjectList";
 import { todayISO, TIME_SLOTS } from "../utils/dates";
+import SemesterCard from "../components/SemesterCard";
 import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./Admin.css";
@@ -74,6 +75,7 @@ export default function Admin() {
 
       {loading ? <p className="text-ghost">Loading…</p> : (
         <div className="admin__grid">
+          <SemesterCard sectionId={activeSectionId} onChanged={load} setError={setError} flash={flash} />
           <SectionInfoCard
             section={section}
             sectionId={activeSectionId}

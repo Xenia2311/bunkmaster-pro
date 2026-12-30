@@ -55,7 +55,7 @@ Keep the same GitHub repo, Render service, Vercel project and Supabase database.
 4. **Update the tables**, before pushing. In `bunkmaster-backend`:
    ```bash
    npm install
-   npx prisma migrate status   # lists what is still to be applied; the newest is everyday_upgrades
+   npx prisma migrate status   # lists what is still to be applied; the newest is semesters
    npx prisma migrate deploy
    ```
    If `status` shows anything else, stop and sort that out first. The current live app keeps working after this step.
@@ -66,6 +66,12 @@ If Supabase says port 6543 (Transaction pooler), Prisma needs `?pgbouncer=true` 
 **Memory:** reading a 34-page, 21 MB scanned bundle peaked at about 490 MB in testing for the server and its reader together. Render's Free and Starter plans have 512 MB, so it is a tight fit. Pages are saved as they are read, so if the server restarts it carries on from the last page. If a file still fails, split the PDF into two or three parts.
 
 **Speed:** the same bundle took a little over two minutes on a normal computer. A free server is many times slower, so allow up to an hour and keep the page open, because free servers sleep when nobody is using them.
+
+## A new semester
+
+A class rep opens Admin > Start a new semester. Students, roll numbers, batches, reps and the join code stay. The old subjects, timetable, attendance, notices and files are either kept as a view-only semester (under Sections) or deleted for the whole class. "Undo" brings a kept semester back as long as the new one has no subjects.
+
+Kept files still take space in the database, so delete very old semesters when it fills up.
 
 ## Forgot password emails
 

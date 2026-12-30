@@ -30,7 +30,7 @@ function sortMembers(members) {
 }
 
 export default function Members() {
-  const { activeSectionId, isClassAdmin, user, refreshMe, activeMembership } = useAuth();
+  const { activeSectionId, isClassAdmin, isRep, user, refreshMe, activeMembership } = useAuth();
 
   const [tab, setTab]         = useState("directory");
   const [members, setMembers] = useState([]);
@@ -52,21 +52,21 @@ export default function Members() {
     if (!activeSectionId) return;
     setLoading(true); setError(null);
     try {
-      const data = await getMembers(activeSectionId, { full: isClassAdmin });
+      const data = await getMembers(activeSectionId, { full: isRep });
       setMembers(sortMembers(data.members));
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
-  }, [activeSectionId, isClassAdmin]);
+  }, [activeSectionId, isRep]);
 
   const loadReport = useCallback(async () => {
-    if (!activeSectionId || !isClassAdmin) return;
+    if (!activeSectionId || !isRep) return;
     setLoading(true); setError(null);
     try {
       const data = await getReport(activeSectionId, target);
       setReport(data);
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
-  }, [activeSectionId, target, isClassAdmin]);
+  }, [activeSectionId, target, isRep]);
 
   useEffect(() => {
     if (tab === "directory") loadDirectory();
@@ -135,7 +135,7 @@ export default function Members() {
               : "Your classmates, sorted by roll number then surname."}
           </p>
         </div>
-        {isClassAdmin && (
+        {isRep && (
           <div className="members-tabs">
             <button
               className={`members-tabs__btn${tab === "directory" ? " members-tabs__btn--active" : ""}`}
@@ -260,7 +260,7 @@ export default function Members() {
       )}
 
       {/* ── Attendance report ── */}
-      {tab === "report" && isClassAdmin && (
+      {tab === "report" && isRep && (
         <div className="report-section">
           <div className="report-controls">
             <div className="field" style={{ marginBottom: 0, flexDirection: "row", alignItems: "center", gap: 10 }}>

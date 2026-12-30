@@ -15,8 +15,10 @@ const YEARS = [
 ];
 
 export default function Sections() {
-  const { memberships, refreshMe, switchSection, activeSectionId } = useAuth();
+  const { memberships: all, refreshMe, switchSection, activeSectionId } = useAuth();
   const navigate = useNavigate();
+
+  const memberships = all.filter((m) => !m.section.archivedAt), past = all.filter((m) => m.section.archivedAt);
 
   const [mode, setMode]       = useState("join");
   const [error, setError]     = useState(null);
@@ -100,7 +102,7 @@ export default function Sections() {
               className={`section-list__item${m.sectionId === activeSectionId ? " section-list__item--active" : ""}`}
             >
               <div className="section-list__info">
-                <div className="section-list__name">{m.section.name}</div>
+                <div className="section-list__name">{[m.section.name, m.section.semester].filter(Boolean).join(", ")}</div>
                 <div className="eyebrow">
                   {m.role.toUpperCase()} · Batch {m.batchNumber}
                   {m.rollNumber ? ` · #${m.rollNumber}` : ""}
@@ -153,6 +155,20 @@ export default function Sections() {
             </div>
           ))}
         </div>
+      )}
+
+      {past.length > 0 && (
+        <section className="section-past">
+          <h2>Past semesters</h2>
+          <div className="surface section-list" style={{ marginBottom: 0 }}>
+            {past.map((m) => (
+              <div key={m.sectionId} className={`section-list__item${m.sectionId === activeSectionId ? " section-list__item--active" : ""}`}>
+                <div className="section-list__info"><div className="section-list__name">{m.section.semester || "Earlier semester"}</div><div className="eyebrow">{m.section.name}, view only</div></div>
+                <button className="btn btn--ghost btn--sm" onClick={() => { switchSection(m.sectionId); navigate("/"); }}>Open</button>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {error   && <div className="error-banner">{error}</div>}

@@ -8,6 +8,7 @@ import { todayISO, formatFriendlyDate, shiftDate, timetableDayOfWeek, TIME_SLOTS
 import { flagMark, listFlags } from "../api/everyday";
 import { Link } from "react-router-dom";
 import DayChange from "../components/DayChange";
+import QuickMark from "../components/QuickMark";
 import FlagList from "../components/FlagList";
 import { Pen, Title } from "../components/motion";
 import "../styles/page.css";
@@ -36,8 +37,10 @@ function sortMembers(members) {
 }
 
 export default function Today() {
-  const { activeSectionId, isClassAdmin } = useAuth();
-  const today = todayISO();
+  const { activeSectionId, activeMembership, isClassAdmin, isPast } = useAuth();
+  // A finished semester opens on its last day
+  const ended = isPast && activeMembership.section.semesterEndDate ? String(activeMembership.section.semesterEndDate).slice(0, 10) : null;
+  const today = ended && ended < todayISO() ? ended : todayISO();
 
   const [date, setDate]       = useState(today);
   const [records, setRecords] = useState([]);
@@ -295,6 +298,8 @@ export default function Today() {
             disabled={isToday}
             style={{ opacity: isToday ? 0.35 : 1, cursor: isToday ? "not-allowed" : "pointer" }}
           >Next</button>
+          <input type="date" className="input today-jump" aria-label="Go to a date" value={date} max={today}
+            onChange={(e) => { if (e.target.value && e.target.value <= today) { setDate(e.target.value); setBulkState({}); setSaveSuccess(false); setIsHoliday(false); setHolidayName(""); } }} />
           {isClassAdmin && !changing && <button className="btn btn--ghost btn--sm" onClick={() => setChanging(true)}>Something changed?</button>}
           {isClassAdmin && (
             <button
@@ -326,7 +331,7 @@ export default function Today() {
           <div className="today-list">
             {records.map((r) => {
               const meta = STATUS_META[r.status] || STATUS_META.not_yet_occurred;
-              const isReadOnly = !isClassAdmin && (r.status === "cancelled" || r.markedByCR);
+              const isReadOnly = isPast || !isClassAdmin && (r.status === "cancelled" || r.markedByCR);
               return (
                 <div key={r.id} className={`today-row lift today-row--${r.status}`}>
                   <div className="today-row__left">
@@ -340,14 +345,14 @@ export default function Today() {
                     </div>
                   </div>
                   <div className="today-row__right">
-                    {isReadOnly && r.markedByCR && ["attended", "missed"].includes(r.status) && (
+                    {isReadOnly && !isPast && r.markedByCR && ["attended", "missed"].includes(r.status) && (
                       r.flag?.status === "open" ? <span className="text-caution">Sent to your CR</span>
                         : r.flag?.status === "accepted" ? <span className="text-go">Corrected by your CR</span>
                           : r.flag?.status === "declined" ? <span className="text-ghost">Checked, your CR kept it</span>
                             : <button className="btn btn--link" onClick={() => setFlagging(flagging?.id === r.id ? null : { id: r.id, note: "" })}>This is wrong</button>
                     )}
                     {isReadOnly || r.status === "cancelled" ? (
-                      <span className={`today__badge ${meta.cls}`}>{meta.label}</span>
+                      <span className={`today__badge ${meta.cls}`}>{isPast && r.status === "not_yet_occurred" ? "Not marked" : meta.label}</span>
                     ) : (
                       <div className="today-row__btns">
                         <button
@@ -399,7 +404,7 @@ export default function Today() {
             <>
               <div className="cr-attendance__header">
                 <p className="text-ghost" style={{ fontSize: "0.85rem" }}>
-                  {effectiveSlots.length} slot(s) to mark. Lab slots show only that batch's students.
+                  {effectiveSlots.length} slot(s) to mark. List who was absent and everyone else is marked present.
                   {cancelledCount > 0 && ` ${cancelledCount} cancelled slot(s) hidden.`}
                 </p>
                 <button
@@ -446,6 +451,10 @@ export default function Today() {
                       No students in Batch {es.batchNumber} yet. Assign them in Admin → Member Batches.
                     </p>
                   ) : (
+                    <>
+                    <QuickMark key={date} id={`${es.slot.id}-${es.subject.id}-${es.batchNumber || 0}`} members={es.slotMembers}
+                      marks={Object.fromEntries(es.slotMembers.map((m) => [m.userId, bulkState[slotKey(m.userId, es.slot.id, es.subject.id)]]))}
+                      onMarks={(marks) => setBulkState((p) => ({ ...p, ...Object.fromEntries(Object.entries(marks).map(([u, s]) => [slotKey(u, es.slot.id, es.subject.id), s])) }))} />
                     <div className="cr-slot__members">
                       {es.slotMembers.map((m) => {
                         const key = slotKey(m.userId, es.slot.id, es.subject.id);
@@ -471,6 +480,7 @@ export default function Today() {
                         );
                       })}
                     </div>
+                    </>
                   )}
                 </div>
               ))}

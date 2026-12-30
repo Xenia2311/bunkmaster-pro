@@ -78,7 +78,7 @@ async function giveOneTimePassword(req, res, next) {
     const member = await prisma.sectionMembership.findUnique({ where: { userId_sectionId: { userId, sectionId } }, include: { user: true } });
     if (!member) return res.status(404).json({ error: "Member not found in this class" });
     if (userId === req.user.id) return res.status(400).json({ error: "Change your own password from the Password page." });
-    const rep = await prisma.sectionMembership.count({ where: { userId, role: { in: ["cr", "sr"] } } });
+    const rep = await prisma.sectionMembership.count({ where: { userId, role: { in: ["cr", "sr"] }, section: { archivedAt: null } } });
     if (rep) return res.status(403).json({ error: "Class reps have to use \"Forgot password\" on the login page." });
     const password = tempPassword();
     await prisma.$transaction([

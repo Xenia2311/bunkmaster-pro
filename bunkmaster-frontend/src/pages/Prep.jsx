@@ -9,7 +9,7 @@ import { Title } from "../components/motion";
 import "./Prep.css";
 
 export default function Prep() {
-  const { activeSectionId, isClassAdmin } = useAuth();
+  const { activeSectionId, isClassAdmin, isPast } = useAuth();
   const [subjects, setSubjects] = useState(null);
   const [docs, setDocs] = useState([]);
   const [combined, setCombined] = useState([]);
@@ -45,7 +45,7 @@ export default function Prep() {
           <Title mark="aplus" color="red">Exam prep</Title>
           <p>Add past papers, notes and books. BunkMaster finds what keeps getting asked and where to read it.</p>
         </div>
-        {subjects?.length > 0 && !uploading && <div className="row"><Link className="btn btn--ghost" to="/prep/plan">Study plan</Link><button className="btn btn--primary" onClick={() => setUploading(true)}>Upload a file</button></div>}
+        {subjects?.length > 0 && !uploading && <div className="row">{!isPast && <Link className="btn btn--ghost" to="/prep/plan">Study plan</Link>}{!isPast && <button className="btn btn--primary" onClick={() => setUploading(true)}>Upload a file</button>}</div>}
       </div>
       {error && <div className="error-banner">{error}</div>}
       {uploading && (
@@ -61,7 +61,7 @@ export default function Prep() {
           {c.status === "failed" && <button className="btn btn--ghost btn--sm" onClick={async () => { await discardCombined(activeSectionId, c.id).catch((e) => setError(e.message)); load(); }}>Remove</button>}
         </div>
       ))}
-      {subjects?.length > 0 && <PlanView sectionId={activeSectionId} subjects={subjects} compact />}
+      {subjects?.length > 0 && !isPast && <PlanView sectionId={activeSectionId} subjects={subjects} compact />}
       {failed.map((d) => <div key={d.id} className="error-banner">{d.title}: {d.statusNote} <Link to={`/prep/${d.subjectId}?tab=files`}>See files</Link></div>)}
       {!subjects ? <p>Loading…</p> : subjects.length === 0 ? (
         <div className="empty">

@@ -25,7 +25,7 @@ const ACCOUNT = [
 ];
 
 export default function NavBar() {
-  const { user, activeMembership, memberships, switchSection, logout, isClassAdmin } = useAuth();
+  const { user, activeMembership, memberships, switchSection, logout, isClassAdmin, isPast } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
@@ -53,6 +53,7 @@ export default function NavBar() {
 
   if (!user || user.mustChangePassword) return null;
 
+  const current = memberships.filter((m) => !m.section.archivedAt);
   const more = [...MORE, ...(isClassAdmin ? CR_ITEMS : [])];
   const inMore = [...more, ...ACCOUNT].some((i) => pathname.startsWith(i.to));
   const link = (cls) => ({ isActive }) => `${cls}${isActive ? ` ${cls}--active` : ""}`;
@@ -65,13 +66,13 @@ export default function NavBar() {
             <span className="navbar__brand-mark">BM</span>
             <span>
               <span className="navbar__brand-name">BunkMaster Pro</span>
-              <span className="navbar__brand-sub">{activeMembership?.section?.name || "No section"}</span>
+              <span className="navbar__brand-sub">{activeMembership ? [activeMembership.section.name, activeMembership.section.semester].filter(Boolean).join(", ") : "No section"}</span>
             </span>
           </button>
 
-          {memberships.length > 1 && (
+          {current.length > 1 && (
             <select className="navbar__section-select" value={activeMembership?.sectionId || ""} onChange={(e) => switchSection(e.target.value)} aria-label="Switch section">
-              {memberships.map((m) => <option key={m.sectionId} value={m.sectionId}>{m.section.name}</option>)}
+              {(isPast ? [activeMembership, ...current] : current).map((m) => <option key={m.sectionId} value={m.sectionId}>{[m.section.name, m.section.semester].filter(Boolean).join(", ")}</option>)}
             </select>
           )}
 

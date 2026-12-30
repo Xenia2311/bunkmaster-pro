@@ -57,6 +57,8 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
   const fromDate = dateOnly(from);
   const toDate = dateOnly(to);
   if (fromDate > toDate) return { created: 0, scannedDays: 0 };
+  // A finished semester stays exactly as it was
+  if (await prisma.section.count({ where: { id: sectionId, archivedAt: { not: null } } })) return { created: 0, scannedDays: 0 };
 
   const range = { gte: fromDate, lte: toDate };
   const [slots, holidays, members, cancellations, extras] = await Promise.all([
