@@ -6,6 +6,7 @@ import { listCancellations } from "../api/cancellations";
 import { listHolidays } from "../api/holidays";
 import { todayISO, formatFriendlyDate, shiftDate, timetableDayOfWeek, TIME_SLOTS } from "../utils/dates";
 import { flagMark, listFlags } from "../api/everyday";
+import AskBar from "../components/AskBar";
 import Dots from "../components/Dots";
 import DayChange from "../components/DayChange";
 import DayLectures from "../components/DayLectures";
@@ -333,6 +334,7 @@ export default function Today() {
       {pausedFrom && !isPast && <PausedBar sectionId={activeSectionId} from={pausedFrom} canEdit={isClassAdmin} onError={setError} onResumed={changed} />}
       {adding && <DayLectures sectionId={activeSectionId} startDate={date} onDone={changed} onClose={() => setAdding(false)} />}
       {changing && <DayChange sectionId={activeSectionId} startDate={date} onDone={changed} onClose={() => setChanging(false)} />}
+      {!crMode && !changing && !adding && <AskBar />}
       {isClassAdmin && <FlagList sectionId={activeSectionId} flags={flags} onError={setError} onSettled={(id) => { setFlags((p) => p.filter((f) => f.id !== id)); load(); setRound((n) => n + 1); }} />}
 
       {/* ── Student self-check-in ── */}

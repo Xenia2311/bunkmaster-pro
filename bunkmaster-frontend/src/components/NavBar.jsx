@@ -16,6 +16,7 @@ const MORE = [
   { to: "/cancellations", label: "Reschedules" },
 ];
 const CR_ITEMS = [
+  { to: "/assistant",      label: "Assistant" },
   { to: "/extra-lectures", label: "Extra lectures" },
   { to: "/admin",          label: "Admin" },
   { to: "/bulk-import",    label: "Import" },

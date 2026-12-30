@@ -7,6 +7,7 @@ import SubjectTicket from "../components/SubjectTicket";
 import AttendanceGauge from "../components/AttendanceGauge";
 import { getQuip, getZone } from "../utils/quips";
 import { Link } from "react-router-dom";
+import AskBar from "../components/AskBar";
 import Dots from "../components/Dots";
 import { Count, Fill, Pen, Words } from "../components/motion";
 import "../styles/page.css";
@@ -108,6 +109,7 @@ export default function Dashboard() {
       </div>
 
       {error && <div className="error-banner">{error}</div>}
+      <AskBar />
 
       {!empty && <section className={`dash-hero dash-hero--${zone}`}>
         <div>

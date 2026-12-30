@@ -119,6 +119,12 @@ RATE_LIMIT_DISABLED=1 npm start            # on a throwaway database, then in an
 TEST_API=http://localhost:4000 npm run test:api
 ```
 
+## The assistant
+
+Class reps type a sentence ("DT sir isn't coming tomorrow") on Dashboard, Today or the Assistant page. The backend reads it with plain rules in `src/assistant/`, replies with a preview, and saves nothing. The app makes the ordinary API calls only after the rep presses the button. No AI provider is involved and no key is needed.
+
+When a sentence is misread, add it to `tests/commands.test.js`, then adjust the rules until `npm test` passes.
+
 ## Combined files and the study plan
 
 - **Sorting:** when uploading past papers or a syllabus, choose "Several subjects: sort it for me". The file is split at each paper or course heading. The subject comes from the printed name, then the course code, then the wording. Nothing is saved until the uploader checks the result.

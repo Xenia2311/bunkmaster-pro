@@ -20,6 +20,7 @@ import ChangePassword from "./pages/ChangePassword";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import TimetableImport from "./pages/TimetableImport";
+import Assistant from "./pages/Assistant";
 import Prep from "./pages/Prep";
 import PrepSubject from "./pages/PrepSubject";
 import PrepPaper from "./pages/PrepPaper";
@@ -49,6 +50,7 @@ export default function App() {
           {/* Routes that require an active section */}
           <Route element={<RequireSection />}>
             <Route path="/" element={<Dashboard />} />
+            <Route path="/assistant" element={<Assistant />} />
             <Route path="/today" element={<Today />} />
             <Route path="/prep" element={<Prep />} />
             <Route path="/prep/plan" element={<PrepPlan />} />

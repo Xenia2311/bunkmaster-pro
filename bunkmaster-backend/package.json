@@ -12,8 +12,8 @@
     "prisma:migrate": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "seed": "node prisma/seed.js",
-    "test": "node --test tests/unit.test.js tests/timetable.test.js tests/smart.test.js",
-    "test:api": "node --test tests/attendance.test.js tests/prep.test.js tests/everyday.test.js tests/semesters.test.js tests/versions.test.js"
+    "test": "node --test tests/unit.test.js tests/timetable.test.js tests/smart.test.js tests/commands.test.js",
+    "test:api": "node --test tests/attendance.test.js tests/prep.test.js tests/everyday.test.js tests/semesters.test.js tests/versions.test.js tests/assistant.test.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.100",
