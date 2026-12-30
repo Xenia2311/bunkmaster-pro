@@ -179,3 +179,5 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--signal); width
 .kinds label { border-radius: 999px; } .kinds label.is-on { border-color: var(--paper); box-shadow: inset 0 0 0 1px var(--paper); background: var(--pen-yellow); }
 input[type="radio"], input[type="checkbox"] { accent-color: var(--paper); } .night input[type="checkbox"] { accent-color: var(--pen-yellow); }
 @media (max-width: 640px) { .plan-today { padding: 22px 18px 14px; border-radius: 26px; } .prep-subjects a { padding: 20px 0; } }
+
+.plan-today { overflow: hidden; } .plan-today .dots { height: clamp(130px, 19vw, 240px); } .plan-today__next { text-align: center; font-size: 1.1rem; margin-bottom: 30px; }

@@ -108,56 +108,6 @@ export function Count({ value, decimals = 0 }) {
   return <span ref={ref}><span aria-hidden="true">{shown.toFixed(decimals)}</span><span className="sr-only">{value.toFixed(decimals)}</span></span>;
 }
 
-/** Loose dots that gather into a word as it scrolls into view, and scatter from the pointer */
-export function Dots({ text }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const cv = ref.current, ctx = cv.getContext("2d"), still = calm();
-    let dots = [], raf = 0, W = 0, H = 0, visible = false, alive = true;
-    const mouse = { x: -999, y: -999 };
-    const build = () => {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = cv.clientWidth; H = cv.clientHeight; if (!W) return;
-      cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const off = document.createElement("canvas"); off.width = W; off.height = H;
-      const o = off.getContext("2d", { willReadFrequently: true });
-      let size = H * 0.86; o.font = `800 ${size}px "Bricolage Grotesque Variable", sans-serif`;
-      size *= Math.min(1, (W * 0.92) / o.measureText(text).width);
-      o.font = `800 ${size}px "Bricolage Grotesque Variable", sans-serif`; o.textAlign = "center"; o.textBaseline = "middle"; o.fillText(text, W / 2, H / 2 + size * 0.04);
-      const px = o.getImageData(0, 0, W, H).data, gap = Math.max(5, Math.round(W / 170));
-      dots = [];
-      for (let y = 0; y < H; y += gap) for (let x = 0; x < W; x += gap) if (px[(y * W + x) * 4 + 3] > 120) {
-        const a = Math.random() * 6.28, far = 0.3 + Math.random() * 0.9;
-        dots.push({ x: x + (Math.random() - 0.5) * gap * 0.7, y: y + (Math.random() - 0.5) * gap * 0.7, sx: W / 2 + Math.cos(a) * W * far, sy: H / 2 + Math.sin(a) * H * far * 1.3, r: 0.8 + Math.random() * 1.1, ox: 0, oy: 0, d: Math.random() * 0.35, hot: Math.random() < 0.14 });
-      }
-    };
-    const draw = () => {
-      raf = 0; if (!alive) return;
-      const b = cv.getBoundingClientRect(), vh = window.innerHeight;
-      const p = still ? 1 : Math.max(0, Math.min(1, (vh - b.top) / (vh * 0.55 + b.height * 0.5)));
-      ctx.clearRect(0, 0, W, H);
-      for (const q of dots) {
-        const t = Math.max(0, Math.min(1, (p * 1.35 - q.d) / 1)), e = t * t * (3 - 2 * t);
-        let x = q.sx + (q.x - q.sx) * e, y = q.sy + (q.y - q.sy) * e;
-        const dx = x - mouse.x, dy = y - mouse.y, m = dx * dx + dy * dy, push = m < 4900 ? (1 - Math.sqrt(m) / 70) * 26 : 0, l = Math.sqrt(m) || 1;
-        q.ox += ((dx / l) * push - q.ox) * 0.16; q.oy += ((dy / l) * push - q.oy) * 0.16;
-        x += q.ox; y += q.oy;
-        ctx.fillStyle = q.hot ? "#ff6a4d" : "#f7f7f2"; ctx.globalAlpha = 0.25 + 0.75 * e;
-        ctx.beginPath(); ctx.arc(x, y, q.r, 0, 6.3); ctx.fill();
-      }
-      if (visible && !still) raf = requestAnimationFrame(draw);
-    };
-    const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible && !raf) raf = requestAnimationFrame(draw); });
-    const move = (e) => { const b = cv.getBoundingClientRect(); mouse.x = e.clientX - b.left; mouse.y = e.clientY - b.top; };
-    const leave = () => { mouse.x = -999; };
-    const again = () => { build(); if (!raf) raf = requestAnimationFrame(draw); };
-    (document.fonts?.load('800 80px "Bricolage Grotesque Variable"') || Promise.resolve()).catch(() => {}).then(() => { if (alive) { again(); io.observe(cv); } });
-    cv.addEventListener("pointermove", move); cv.addEventListener("pointerleave", leave); window.addEventListener("resize", again);
-    return () => { alive = false; cancelAnimationFrame(raf); io.disconnect(); window.removeEventListener("resize", again); };
-  }, [text]);
-  return <canvas ref={ref} className="dots" role="img" aria-label={text} />;
-}
-
 /**
  * Cards and rows lift into place as they appear, on every page. It only plays an
  * animation on top of finished content, so nothing stays hidden if it can't run.

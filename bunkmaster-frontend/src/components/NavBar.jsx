@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import Brand from "./Brand";
 import "./NavBar.css";
 
 const MAIN = [
@@ -62,12 +63,8 @@ export default function NavBar() {
     <>
       <header className={`navbar ${away && !open ? "navbar--away" : ""}`}>
         <div className="navbar__inner">
-          <button className="navbar__brand" onClick={() => navigate("/")}>
-            <span className="navbar__brand-mark">BM</span>
-            <span>
-              <span className="navbar__brand-name">BunkMaster Pro</span>
-              <span className="navbar__brand-sub">{activeMembership ? [activeMembership.section.name, activeMembership.section.semester].filter(Boolean).join(", ") : "No section"}</span>
-            </span>
+          <button className="navbar__brand" aria-label="BunkMaster, go to the dashboard" onClick={() => navigate("/")}>
+            <Brand sub={activeMembership ? [activeMembership.section.name, activeMembership.section.semester].filter(Boolean).join(", ") : null} />
           </button>
 
           {current.length > 1 && (

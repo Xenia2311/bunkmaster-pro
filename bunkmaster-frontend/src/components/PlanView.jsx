@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import Dots from "./Dots";
 import { getPlan, setExamDate, setStudyTime, setTopicPrepared } from "../api/prep";
 import { formatFriendlyDate, shiftDate, todayISO } from "../utils/dates";
 
@@ -46,9 +47,14 @@ export default function PlanView({ sectionId, subjects, only, compact = false, o
 
   if (compact) {
     const now = days.find((d) => d.date === today);
-    if (!facts.length) return null;
+    if (!facts.length) return (
+      <section className="dots-box night"><Dots words={["exams", "when?"]} /><h2>Tell me when they are</h2><p>Add your exam dates and you get a plan for every day until then.</p><div className="row"><Link className="btn btn--primary" to="/prep/plan">Add exam dates</Link></div></section>
+    );
+    const next = [...facts].sort((a, b) => a.daysLeft - b.daysLeft)[0];
     return (
       <section className="surface plan-today night">
+        <Dots words={next.daysLeft === 0 ? ["today", "good luck"] : [`${next.daysLeft} ${next.daysLeft === 1 ? "day" : "days"}`]} />
+        <p className="plan-today__next">{next.daysLeft === 0 ? `${next.name} is today.` : `until ${next.name}`}</p>
         <div className="page-head"><h2>Today's plan</h2><Link to="/prep/plan">Full plan</Link></div>
         {error && <div className="error-banner">{error}</div>}
         {now?.exams.length > 0 && <p>Exam today: {now.exams.join(", ")}</p>}

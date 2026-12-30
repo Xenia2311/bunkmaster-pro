@@ -7,6 +7,7 @@ import SubjectTicket from "../components/SubjectTicket";
 import AttendanceGauge from "../components/AttendanceGauge";
 import { getQuip, getZone } from "../utils/quips";
 import { Link } from "react-router-dom";
+import Dots from "../components/Dots";
 import { Count, Fill, Pen, Words } from "../components/motion";
 import "../styles/page.css";
 import "./Prep.css";
@@ -15,7 +16,7 @@ import "./Dashboard.css";
 const DEFAULT_TARGET = 75;
 
 export default function Dashboard() {
-  const { activeSectionId, activeMembership, user, patchMembership, isPast } = useAuth();
+  const { activeSectionId, activeMembership, user, patchMembership, isPast, isClassAdmin } = useAuth();
   const target = activeMembership?.targetPercent ?? DEFAULT_TARGET;
   const [typed, setTyped] = useState(String(target));
   useEffect(() => { setTyped(String(target)); }, [target, activeSectionId]);
@@ -89,6 +90,11 @@ export default function Dashboard() {
     : low.length ? `${list} ${names.length > 1 ? "are" : "is"} below ${target}%.${low.length > 3 ? ` So are ${low.length - 3} more.` : ""} Go to ${names.length > 1 ? "those" : "that one"} first.`
       : `Every subject is above ${target}%. You've earned some room. Spend it wisely.`;
 
+  // What the dots spell: the short version of the verdict
+  const semester = activeMembership?.section?.semester?.toLowerCase();
+  const word = !overall.conducted ? [semester || "day one", "0 bunks"] : low.length ? ["show up", `${low.length} at risk`] : ["relax", `${overall.safe} safe`];
+  const empty = !loading && !error && stats.length === 0;
+
   return (
     <div className="app-shell dash">
       <div className="dash-top">
@@ -103,15 +109,15 @@ export default function Dashboard() {
 
       {error && <div className="error-banner">{error}</div>}
 
-      <section className={`dash-hero dash-hero--${zone}`}>
+      {!empty && <section className={`dash-hero dash-hero--${zone}`}>
         <div>
           <h1 className="dash-hero__pct"><span className="sr-only">Overall attendance </span><Count value={overall.pct} decimals={1} /><i>%</i>
             {overall.conducted > 0 && <Pen mark="circle" color={overall.pct >= target ? "green" : "red"} width={3.2} delay={650} />}</h1>
           <p className="dash-hero__label">Overall attendance</p>
           <p className="dash-hero__quip">{quip}</p>
         </div>
-        <AttendanceGauge percentage={overall.pct} target={target} size="lg" />
-      </section>
+        {overall.conducted > 0 && <AttendanceGauge percentage={overall.pct} target={target} size="lg" />}
+      </section>}
 
       {stats.length > 0 && (
         <dl className="dash-counts">
@@ -121,17 +127,21 @@ export default function Dashboard() {
         </dl>
       )}
 
-      {!loading && stats.length > 0 && <Fill className="dash-verdict fill--wide">{verdict}</Fill>}
-
       {loading ? (
         <p className="text-ghost">Loading your stats…</p>
       ) : stats.length === 0 && !error ? (
-        <div className="empty">
+        <section className="dots-box night" style={{ marginTop: 26 }}>
+          <Dots words={word} />
           <h2>No subjects yet</h2>
-          <p>Ask your class rep to add subjects and fill in the timetable, or open Admin if that's you.</p>
-        </div>
+          {isClassAdmin ? (
+            <><p>Upload the timetable and the subjects and teachers come with it.</p>
+              <div className="row"><Link className="btn btn--primary" to="/timetable/upload">Upload timetable</Link><Link className="btn btn--ghost" to="/admin">Add subjects by hand</Link></div></>
+          ) : <p>Your class rep hasn't added this semester's subjects. Your attendance shows up here as soon as they do.</p>}
+        </section>
       ) : stats.length > 0 && (
         <section className="dash-subjects night bleed">
+          <Dots words={word} />
+          <Fill className="dash-verdict fill--wide">{verdict}</Fill>
           <Words as="h2">Subject by subject</Words>
           <ul>{stats.map((s) => <SubjectTicket key={s.subjectId} stat={s} target={target} />)}</ul>
         </section>

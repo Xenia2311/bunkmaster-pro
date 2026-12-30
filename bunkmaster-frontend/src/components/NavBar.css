@@ -3,10 +3,6 @@
 .navbar--away { transform: translateY(-110px); }
 .navbar__inner { display: flex; align-items: center; gap: 14px; height: 64px; padding: 0 10px 0 14px; border-radius: 999px; background: color-mix(in srgb, var(--ink-1) 92%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 0 0 1px var(--line), var(--shadow-md); }
 .navbar__brand { display: flex; align-items: center; gap: 11px; background: none; border: 0; text-align: left; color: var(--paper); padding: 0; border-radius: 999px; }
-.navbar__brand-mark { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--paper); color: var(--ink); font-family: var(--font-display); font-weight: 800; font-size: 0.95rem; letter-spacing: -0.05em; transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1), background 0.2s; }
-.navbar__brand:hover .navbar__brand-mark { transform: rotate(-10deg) scale(1.06); background: var(--pen-red); color: #fff; }
-.navbar__brand-name { display: block; font-family: var(--font-display); font-weight: 700; font-size: 1rem; line-height: 1.15; letter-spacing: -0.02em; }
-.navbar__brand-sub { display: block; font-size: 0.8rem; color: var(--ghost); }
 .navbar__section-select { background: var(--ink-2); border: 0; color: var(--paper); border-radius: 999px; padding: 9px 12px; font-size: 0.86rem; max-width: 170px; }
 .navbar__links { display: flex; gap: 2px; margin-left: auto; }
 .navbar__link, .navbar__more { font-family: var(--font-display); font-weight: 600; font-size: 0.98rem; letter-spacing: -0.015em; color: var(--paper); padding: 11px 17px; border-radius: 999px; background: transparent; border: 0; transition: background 0.2s, color 0.2s; }
@@ -41,3 +37,8 @@
   .bottom-nav__item--active, .bottom-nav__item--active:hover { background: var(--pen-yellow); color: #141414; }
   .more { top: auto; bottom: calc(86px + env(safe-area-inset-bottom, 0px)); right: 10px; left: 10px; width: auto; transform-origin: 90% 100%; border: 1px solid rgba(255, 255, 255, 0.2); }
 }
+
+.navbar__inner { padding-left: 24px; } 
+@media (max-width: 860px) { .navbar__inner { padding-left: 20px; } }
+
+.more { border: 1px solid rgba(255, 255, 255, 0.22); box-shadow: var(--shadow-lg); }

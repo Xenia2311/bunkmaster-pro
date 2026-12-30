@@ -7,6 +7,7 @@ import { listHolidays } from "../api/holidays";
 import { todayISO, formatFriendlyDate, shiftDate, timetableDayOfWeek, TIME_SLOTS } from "../utils/dates";
 import { flagMark, listFlags } from "../api/everyday";
 import { Link } from "react-router-dom";
+import Dots from "../components/Dots";
 import DayChange from "../components/DayChange";
 import QuickMark from "../components/QuickMark";
 import FlagList from "../components/FlagList";
@@ -323,10 +324,11 @@ export default function Today() {
       {!crMode && (
         loading ? <p className="text-ghost">Loading schedule…</p> :
         records.length === 0 ? (
-          <div className="surface today-empty">
-            <h3>No classes scheduled</h3>
-            <p>It's a weekend, holiday, or nothing's on the timetable for this day.</p>
-          </div>
+          <section className="dots-box night">
+            <Dots words={["no class", "enjoy"]} />
+            <h2>Nothing to mark</h2>
+            <p>It's a weekend, a holiday, or nothing is on the timetable for this day.</p>
+          </section>
         ) : (
           <div className="today-list">
             {records.map((r) => {

@@ -1,4 +1,6 @@
-import { Dots, Fill, Pen, Words } from "./motion";
+import { Fill, Pen, Words } from "./motion";
+import Brand from "./Brand";
+import Dots from "./Dots";
 import "../pages/Auth.css";
 
 /** The page people see before logging in. children is the login or register form. */
@@ -11,7 +13,7 @@ export default function Welcome({ children, story = false }) {
   return (
     <main className="land">
       <section className="land__hero" onPointerMove={tilt}>
-        <div className="land__brand"><span className="navbar__brand-mark">BM</span> BunkMaster Pro</div>
+        <div className="land__brand"><Brand /></div>
         <div className="land__say">
           <h1 className="land__title">
             <Words as="span">Miss a class.</Words>
@@ -32,7 +34,7 @@ export default function Welcome({ children, story = false }) {
       {story && (
         <>
           <section className="land__night night">
-            <Dots text="75%" />
+            <Dots words={["75%", "or else"]} />
             <Fill className="fill--wide">Seventy-five percent. That's the line. BunkMaster counts every class, so you always know which side of it you're on.</Fill>
           </section>
           <section className="land__list">
