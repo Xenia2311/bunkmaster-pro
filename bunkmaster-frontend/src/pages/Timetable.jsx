@@ -3,14 +3,23 @@ import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getTimetable, updateTimetableSlot } from "../api/timetable";
 import { listSubjects } from "../api/subjects";
-import { DAY_NAMES, TIME_SLOTS } from "../utils/dates";
+import { resyncTimetable } from "../api/everyday";
+import { DAY_NAMES, TIME_SLOTS, formatFriendlyDate, todayISO } from "../utils/dates";
+import PausedBar from "../components/PausedBar";
 import { Title } from "../components/motion";
 import "../styles/page.css";
 import "./Timetable.css";
 import "../components/Everyday.css";
 
 export default function Timetable() {
-  const { activeSectionId, activeMembership, isClassAdmin } = useAuth();
+  const { activeSectionId, activeMembership, isClassAdmin: isAdmin, isPast } = useAuth();
+  const [about, setAbout]       = useState({ from: null, pausedFrom: null, earlier: [] });
+  const [viewing, setViewing]   = useState(""); // the last day of an older timetable, to look at it
+  const [startsNew, setStartsNew] = useState(null); // asked every time: guessing wrong would change past days
+  const [startDate, setStartDate] = useState(todayISO());
+  const [notice, setNotice]     = useState(null);
+  const isClassAdmin = isAdmin && !viewing;
+  const semesterStart = activeMembership?.section?.semesterStartDate ? String(activeMembership.section.semesterStartDate).slice(0, 10) : null;
   const [slots, setSlots]       = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading]   = useState(true);
@@ -27,17 +36,20 @@ export default function Timetable() {
     setLoading(true); setError(null);
     try {
       const [tt, subs] = await Promise.all([
-        getTimetable(activeSectionId),
+        getTimetable(activeSectionId, viewing || undefined),
         listSubjects(activeSectionId),
       ]);
-      setSlots(tt.timetable);
+      setSlots(tt.timetable); setAbout({ from: tt.from, pausedFrom: tt.pausedFrom, earlier: tt.earlier || [] });
       setSubjects(subs.subjects);
       setPending({});
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
-  }, [activeSectionId]);
+  }, [activeSectionId, viewing]);
 
   useEffect(() => { load(); }, [load]);
+
+  // The very first timetable covers the whole semester; later ones start on a day
+  const first = !about.earlier.length && !about.from && !slots.some((s) => s.subject || s.labSlots?.some((l) => l.subject));
 
   function getSlot(dayOfWeek, slotIndex) {
     return slots.find((s) => s.dayOfWeek === dayOfWeek && s.slotIndex === slotIndex);
@@ -106,6 +118,7 @@ export default function Timetable() {
   // ── Save all pending ──
   async function handleSaveAll() {
     if (!Object.keys(pending).length) return;
+    if (!first && startsNew === null) { setError("First choose whether the timetable changed or you're fixing a mistake."); return; }
     setSaving(true); setError(null);
     try {
       const slotChanges = {};
@@ -130,7 +143,7 @@ export default function Timetable() {
       }
 
       for (const change of Object.values(slotChanges)) {
-        const body = {};
+        const body = first ? (semesterStart ? { from: semesterStart } : {}) : startsNew ? { from: startDate } : {};
         if ("subjectId" in change) body.subjectId = change.subjectId;
         if (Object.keys(change.labs).length > 0) {
           body.labAssignments = Object.entries(change.labs).map(([bn, lab]) => ({
@@ -142,6 +155,8 @@ export default function Timetable() {
         await updateTimetableSlot(activeSectionId, change.dayOfWeek, change.slotIndex, body);
       }
 
+      await resyncTimetable(activeSectionId);
+      setStartsNew(null);
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
       await load();
@@ -195,11 +210,30 @@ export default function Timetable() {
       </div>
 
       {error && <div className="error-banner">{error}</div>}
+      {notice && <div className="success-banner" role="status">{notice}</div>}
+      {about.pausedFrom && !viewing && !isPast && <PausedBar sectionId={activeSectionId} from={about.pausedFrom} canEdit={isAdmin} onError={setError} onResumed={(m) => { setNotice(m); load(); }} />}
+      {(about.earlier.length > 0 || about.from) && (
+        <div className="starts">
+          <label htmlFor="which-tt">Timetable</label>
+          <select id="which-tt" className="input" value={viewing} disabled={hasPending} onChange={(e) => setViewing(e.target.value)}>
+            <option value="">{about.from ? `Newest, from ${formatFriendlyDate(about.from)}` : "Newest"}</option>
+            {[...about.earlier].reverse().map((v) => <option key={v.to} value={v.to}>{v.from ? `${formatFriendlyDate(v.from)} to ` : "Until "}{formatFriendlyDate(v.to)}</option>)}
+          </select>
+          {viewing && <span className="hint">An older timetable. Attendance from those days still follows it.</span>}
+        </div>
+      )}
       {state?.saved && !hasPending && <div className="success-banner" role="status">{state.saved}</div>}
 
       {hasPending && (
         <div className="timetable-unsaved-banner">
-          {pendingCount} slot{pendingCount > 1 ? "s" : ""} modified — click Save when you're done.
+          {pendingCount} {pendingCount > 1 ? "boxes" : "box"} changed. Press Save when you're done.
+        </div>
+      )}
+      {hasPending && !first && (
+        <div className="surface starts" role="group" aria-label="When does this change start?">
+          <label className="check"><input type="radio" name="starts" checked={startsNew === true} onChange={() => setStartsNew(true)} />The timetable changed, from</label>
+          <input className="input" type="date" aria-label="First day of the change" value={startDate} min={about.from || semesterStart || undefined} disabled={!startsNew} onChange={(e) => e.target.value && setStartDate(e.target.value)} />
+          <label className="check"><input type="radio" name="starts" checked={startsNew === false} onChange={() => setStartsNew(false)} />I'm fixing a mistake, it was always like this</label>
         </div>
       )}
 

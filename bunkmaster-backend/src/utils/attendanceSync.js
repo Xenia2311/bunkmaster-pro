@@ -1,4 +1,5 @@
 const prisma = require("./prisma");
+const { loadTimetable } = require("./timetableOn");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const APP_TIMEZONE = process.env.APP_TIMEZONE || "Asia/Kolkata";
@@ -51,9 +52,11 @@ function batchesFor(slot, subjectId) {
  *   are removed from today onwards, and on holidays. Marked rows are never touched.
  *
  * @param {object} [opts]
+ * @param {Date} [opts.pruneFrom] after a timetable change with an earlier start: also
+ *   remove unmarked rows that no longer match since then
  * @param {string[]} [opts.userIds] limit to these members (much faster)
  */
-async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
+async function syncAttendanceForSection(sectionId, from, to, { userIds, pruneFrom } = {}) {
   const fromDate = dateOnly(from);
   const toDate = dateOnly(to);
   if (fromDate > toDate) return { created: 0, scannedDays: 0 };
@@ -61,8 +64,8 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
   if (await prisma.section.count({ where: { id: sectionId, archivedAt: { not: null } } })) return { created: 0, scannedDays: 0 };
 
   const range = { gte: fromDate, lte: toDate };
-  const [slots, holidays, members, cancellations, extras] = await Promise.all([
-    prisma.timetableSlot.findMany({ where: { sectionId, isBreak: false }, include: { labSlots: true } }),
+  const [timetable, holidays, members, cancellations, extras] = await Promise.all([
+    loadTimetable(sectionId),
     prisma.holidayCalendar.findMany({ where: { sectionId, date: range } }),
     prisma.sectionMembership.findMany({
       where: { sectionId, ...(userIds ? { userId: { in: userIds } } : {}) },
@@ -76,12 +79,6 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
   if (members.length === 0) return { created: 0, scannedDays: 0 };
 
   const holidayKeys = new Set(holidays.map((h) => toDateKey(h.date)));
-  const slotById = new Map(slots.map((s) => [s.id, s]));
-  const slotsByDay = new Map();
-  for (const slot of [...slots].sort((a, b) => a.slotIndex - b.slotIndex)) {
-    if (!slotsByDay.has(slot.dayOfWeek)) slotsByDay.set(slot.dayOfWeek, []);
-    slotsByDay.get(slot.dayOfWeek).push(slot);
-  }
   const cancelledKeys = new Set(cancellations.map((c) => `${toDateKey(c.date)}|${c.timetableSlotId}|${c.subjectId}|${c.batchNumber ?? "all"}`));
   const inBatch = (batches) => (batches ? members.filter((m) => batches.includes(m.batchNumber)) : members);
 
@@ -102,7 +99,7 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
     scannedDays++;
 
     const continuation = new Set(); // "slotIndex-batch" already covered by a 2-hour lab
-    for (const slot of slotsByDay.get(dow) || []) {
+    for (const slot of timetable.on(key).filter((s) => s.dayOfWeek === dow)) {
       const statusOf = (subjectId, batch = "all") =>
         cancelledKeys.has(`${key}|${slot.id}|${subjectId}|all`) || cancelledKeys.has(`${key}|${slot.id}|${subjectId}|${batch}`) ? "cancelled" : "not_yet_occurred";
 
@@ -120,12 +117,12 @@ async function syncAttendanceForSection(sectionId, from, to, { userIds } = {}) {
     if (c.status !== "rescheduled" || !c.rescheduledDate || !c.rescheduledTimetableSlotId) continue;
     const date = dateOnly(c.rescheduledDate);
     if (date < fromDate || date > toDate || holidayKeys.has(toDateKey(date))) continue;
-    const batches = c.batchNumber ? [c.batchNumber] : batchesFor(slotById.get(c.timetableSlotId), c.subjectId);
+    const batches = c.batchNumber ? [c.batchNumber] : batchesFor(timetable.on(c.date).find((s) => s.id === c.timetableSlotId), c.subjectId);
     add(inBatch(batches), c.subjectId, date, c.rescheduledTimetableSlotId, "not_yet_occurred");
   }
 
   // Remove unmarked rows that no longer match the timetable
-  const todayDate = today();
+  const todayDate = pruneFrom && pruneFrom < today() ? pruneFrom : today();
   const unmarked = await prisma.attendanceRecord.findMany({
     where: {
       userId: { in: members.map((m) => m.userId) },

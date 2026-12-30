@@ -33,3 +33,11 @@ export const getSemesters = (s) => api.get(at(s, "/semesters"));
 export const startSemester = (s, body) => api.post(at(s, "/semesters"), body);
 export const restoreSemester = (s, pastId) => api.post(at(s, `/semesters/${pastId}/restore`));
 export const deleteSemester = (s, pastId, confirm) => apiRequest(at(s, `/semesters/${pastId}`), { method: "DELETE", body: { confirm } });
+
+export const resyncTimetable = (s) => api.post(at(s, "/timetable/resync"), {});
+export const pauseTimetable = (s, from) => api.post(at(s, "/timetable/pause"), { from });
+export const resumeTimetable = (s, from) => api.post(at(s, "/timetable/resume"), { from });
+
+export const saveRooms = (s, date, rooms, notify) => api.put(at(s, `/day-changes/${date}/rooms`), { rooms, notify });
+export const getTeachers = (s) => api.get(at(s, "/subjects/teachers"));
+export const replaceTeacher = (s, body) => api.post(at(s, "/subjects/replace-teacher"), body);

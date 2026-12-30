@@ -12,7 +12,9 @@ const { uploads } = require("../middleware/limits");
 const { detectType } = require("../prep/fileType");
 const { readTimetableUpload } = require("../prep/processor");
 const { nameScore } = require("../prep/split");
-const { syncAttendanceForSection, today } = require("../utils/attendanceSync");
+const { dateOnly, today } = require("../utils/attendanceSync");
+const { beginTimetable } = require("../utils/timetableOn");
+const { resync } = require("./timetable");
 
 const router = express.Router({ mergeParams: true });
 router.use(requireAuth, requireSectionRole(["cr", "sr"]));
@@ -65,6 +67,7 @@ router.get("/:jobId", async (req, res, next) => {
  * Replaces the whole weekly timetable. Attendance already marked is kept.
  */
 router.post("/apply", [
+  body("from").optional({ values: "falsy" }).isISO8601().withMessage("Choose the day this timetable starts."),
   body("subjects").isArray({ min: 1, max: 60 }).withMessage("There are no subjects to save."),
   body("subjects.*.key").isString().isLength({ min: 1, max: 60 }),
   body("subjects.*.subjectId").optional({ nullable: true }).isString(),
@@ -107,6 +110,7 @@ router.post("/apply", [
     if (subjects.some((s) => s.subjectId && !byId.has(s.subjectId))) return res.status(400).json({ error: "One of those subjects was deleted. Reload and try again." });
 
     const result = await prisma.$transaction(async (tx) => {
+      const from = await beginTimetable(tx, sectionId, req.body.from ? dateOnly(req.body.from) : today());
       const ids = new Map(); let added = 0;
       for (const s of subjects) {
         if (!entries.some((e) => e.key === s.key)) continue;
@@ -127,9 +131,9 @@ router.post("/apply", [
         for (let b = 1; b <= 4; b++) { const l = labs.get(`${slot.dayOfWeek}-${slot.slotIndex}-${b}`); if (l) labRows.push({ timetableSlotId: slot.id, batchNumber: b, subjectId: ids.get(l.key), isLabPair: l.pair, teacher: l.teacher || null, room: l.room || null }); }
       }
       if (labRows.length) await tx.timetableLabSlot.createMany({ data: labRows });
-      return { added, lectures: lecture.size, labs: entries.filter((e) => e.lab || e.batch).length };
+      return { from, added, lectures: lecture.size, labs: entries.filter((e) => e.lab || e.batch).length };
     }, { timeout: 60000, maxWait: 15000 });
-    await syncAttendanceForSection(sectionId, today(), today());
+    await resync(sectionId, result.from);
     res.json(result);
   } catch (err) { next(err); }
 });

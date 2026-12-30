@@ -6,9 +6,10 @@ import { addHoliday, deleteHoliday, listHolidays } from "../api/holidays";
 import { getTimetable } from "../api/timetable";
 import { createCancellation } from "../api/cancellations";
 import { updateMember } from "../api/sections";
-import { addSubjects, getBatchRanges, saveBatchRanges } from "../api/everyday";
+import { addSubjects, getBatchRanges, getTeachers, saveBatchRanges } from "../api/everyday";
 import { readSubjectList } from "../utils/subjectList";
 import { todayISO, TIME_SLOTS } from "../utils/dates";
+import TeacherChange from "../components/TeacherChange";
 import SemesterCard from "../components/SemesterCard";
 import { Title } from "../components/motion";
 import "../styles/page.css";
@@ -160,6 +161,10 @@ function SubjectsCard({ sectionId, subjects, onChange, setError, flash }) {
   const [submitting, setSubmitting] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [pasting, setPasting] = useState(false);
+  const [swapping, setSwapping] = useState(false);
+  const [staff, setStaff] = useState({ teachers: [], without: [] });
+  useEffect(() => { getTeachers(sectionId).then(setStaff).catch(() => {}); }, [sectionId, subjects]);
+  const onLabs = (s) => staff.teachers.filter((t) => t.subjects.some((x) => x.id === s.id)).map((t) => t.name).join(", ");
 
   async function handleAdd(e) {
     e.preventDefault();
@@ -180,14 +185,16 @@ function SubjectsCard({ sectionId, subjects, onChange, setError, flash }) {
 
   return (
     <div className="surface admin__card admin__card--wide">
-      <div className="subj__top"><h3 style={{ flex: 1 }}>Subjects and teachers</h3>{!pasting && <button className="btn btn--ghost btn--sm" onClick={() => setPasting(true)}>Paste a list</button>}</div>
+      <div className="subj__top"><h3 style={{ flex: 1 }}>Subjects and teachers</h3>{!pasting && !swapping && <div className="row">{staff.teachers.length > 0 && <button className="btn btn--ghost btn--sm" onClick={() => setSwapping(true)}>A teacher changed</button>}<button className="btn btn--ghost btn--sm" onClick={() => setPasting(true)}>Paste a list</button></div>}</div>
+      {swapping && <TeacherChange sectionId={sectionId} teachers={staff.teachers} setError={setError} onClose={() => setSwapping(false)} onSaved={(list, message) => { onChange(list); setSwapping(false); flash(message); }} />}
+      {!swapping && staff.without.length > 0 && <p className="hint">No teacher yet: {staff.without.map((s, i) => <span key={s.id}>{i ? ", " : ""}<button type="button" className="btn--link" style={{ padding: 0 }} onClick={() => { setOpenId(s.id); setTimeout(() => document.getElementById(`teacher-${s.id}`)?.focus(), 60); }}>{s.name}</button></span>)}. Add them once they're assigned.</p>}
       {pasting && <PasteSubjects sectionId={sectionId} setError={setError} onClose={() => setPasting(false)} onSaved={(r) => { onChange(r.subjects); setPasting(false); flash(`${r.added} added${r.updated ? `, ${r.updated} filled in` : ""}.`); }} />}
       <div>
         {subjects.length === 0 && <p className="text-ghost">No subjects yet. Paste your list, or upload the timetable from the Timetable page.</p>}
         {subjects.map((s) => (
           <div key={s.id} className="subj">
             <div className="subj__top">
-              <div><strong>{s.name}</strong><span>{[s.shortName, s.teacher && `${s.teacher}${s.teacherInitials ? ` (${s.teacherInitials})` : ""}`, s.semesterTotal && `${s.semesterTotal} lectures this semester`].filter(Boolean).join(", ") || "No teacher added"}</span></div>
+              <div><strong>{s.name}</strong><span>{[s.shortName, s.teacher ? `${s.teacher}${s.teacherInitials ? ` (${s.teacherInitials})` : ""}` : onLabs(s), s.semesterTotal && `${s.semesterTotal} lectures this semester`].filter(Boolean).join(", ") || "No teacher added"}</span></div>
               <button className="btn btn--ghost btn--sm" aria-expanded={openId === s.id} onClick={() => setOpenId(openId === s.id ? null : s.id)}>{openId === s.id ? "Close" : "Edit"}</button>
             </div>
             {openId === s.id && <SubjectEdit sectionId={sectionId} subject={s} setError={setError} onDelete={() => handleDelete(s)} onSaved={(n) => { onChange(subjects.map((x) => (x.id === n.id ? n : x))); setOpenId(null); flash("Saved."); }} />}

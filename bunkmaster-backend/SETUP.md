@@ -55,7 +55,7 @@ Keep the same GitHub repo, Render service, Vercel project and Supabase database.
 4. **Update the tables**, before pushing. In `bunkmaster-backend`:
    ```bash
    npm install
-   npx prisma migrate status   # lists what is still to be applied; the newest is semesters
+   npx prisma migrate status   # lists what is still to be applied; the newest is room_changes
    npx prisma migrate deploy
    ```
    If `status` shows anything else, stop and sort that out first. The current live app keeps working after this step.
@@ -73,6 +73,12 @@ A class rep opens Admin > Start a new semester. Students, roll numbers, batches,
 
 Kept files still take space in the database, so delete very old semesters when it fills up.
 
+## Teachers and rooms
+
+- **A teacher assigned later:** Admin > Subjects and teachers lists subjects without one. Add the name there.
+- **A teacher replaced:** Admin > A teacher changed. It covers lectures and labs together.
+- **A room changed for a day:** Today > Something changed? > Room changed. It shows on everyone's Today page for that day only, and can go on the notice board.
+
 ## Forgot password emails
 
 They go through Brevo's web API, because Render's free plan blocks normal mail ports.
@@ -86,7 +92,11 @@ A link works once, for 30 minutes, at most 3 an hour per person. Mail sent from 
 
 ## Timetable upload
 
-Class reps open Timetable > Upload timetable. The reader finds the table's lines, the days and times, then `subject + teacher's initials` in lectures and `batch + subject + initials + room` in labs. Full names come from the list below the table. Everything is checked by the rep before it is saved, and marked attendance is kept. It was tuned on made-up samples: PDFs read perfectly, photos missed a class or two out of 42.
+Class reps open Timetable > Upload timetable. The reader finds the table's lines, the days and times, then `subject + teacher's initials` in lectures and `batch + subject + initials + room` in labs. Full names come from the list below the table. Everything is checked by the rep before it is saved, and marked attendance is kept. It also reads the layout with days as Mo to Sa, batches as class codes (DS31 to DS34, the last digit is the batch), and lab rows of room, subject and batch. "DTL" next to "DT" is read as the DT lab. PDFs and full-size screenshots of the test samples read perfectly; photos missed a class or two out of 42. It also reads aSc Timetables pages with the room and "/AM" style teacher codes in the corners and the key in columns below. PDFs of that layout read perfectly; screenshots missed 2 to 5 of 32, mostly small print. Pictures shrunk by a chat app are refused.
+
+**A new timetable in the middle of the semester:** upload it and give its first day. Days before that keep the old one (`TimetableVersion`), so past attendance never changes. The review shows only what is different.
+
+**When nobody follows the timetable any more:** Today > Something changed? > We've stopped following the timetable. From then on only lectures added with "Add lectures" count.
 
 ## How the exam analysis works
 
@@ -119,7 +129,7 @@ TEST_API=http://localhost:4000 npm run test:api
 ## Known limits
 
 - Accounts imported before this version may still use a phone number as password. Ask those students to change it.
-- Class timings (08:30 to 17:15) and a Monday to Friday timetable are fixed in the code. Saturday and evening lectures go in Extra lectures.
+- Class timings (08:30 to 17:15) and a Monday to Friday timetable are fixed in the code. Saturday and evening lectures are added with "Add lectures" on Today or in Extra lectures.
 - Reset emails need a Brevo account. Until then, a rep gives classmates one-time passwords from Members.
 - Handwritten papers and heavy maths or diagrams are not read reliably.
 - Uploads are stored in the database: 25 MB per file and 200 MB per class by default.

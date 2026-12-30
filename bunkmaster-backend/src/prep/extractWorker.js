@@ -149,40 +149,77 @@ async function readScans() {
 /** A timetable needs to know where each word sits, so it is read in its own way */
 async function readTimetableFile(buffer, inner) {
   const { fromPicture, cleanScan, toImage } = require("./cleanScan");
-  const { tiltOf, rotated, findCells, withoutLines, enlarged } = require("./gridCells");
-  const { readTimetable } = require("./readTimetable");
+  const { tiltOf, rotated, findCells, withoutLines, snippet, piecesOf } = require("./gridCells");
+  const { readTimetable, batchCodes, teacherCodes, edits } = require("./readTimetable");
   const { createCanvas, loadImage } = require("@napi-rs/canvas");
   const WIDTH = Number(process.env.TIMETABLE_WIDTH || 2200);
 
+  let raw = null, above = null;
   const read = async (picture, words) => {
-    let page = cleanScan(fromPicture(picture, WIDTH));
+    let raster = fromPicture(picture, WIDTH), page = cleanScan(raster);
     const tilt = words ? 0 : tiltOf(page);
-    if (tilt) page = rotated(page, tilt);
+    if (tilt) { page = rotated(page, tilt); raster = rotated(raster, tilt); }
+    if (words) raster = null;
     const { cells, mask } = findCells(page);
     if (!words) {
-      const image = toImage(withoutLines(page, mask));
       gc();
       await startOcr();
-      await ocrWorker.setParameters({ tessedit_pageseg_mode: "11" }); // words anywhere on the page
-      const { data } = await ocrWorker.recognize(image, {}, { text: false, blocks: true });
-      words = (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))).filter((w) => w.text.trim() && w.confidence > 20)
-        .map((w) => ({ text: w.text.trim(), x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 }));
-      // Lab rows are often squeezed into a sliver each: read those one at a time
-      await ocrWorker.setParameters({ tessedit_pageseg_mode: "7" });
-      for (const c of cells.filter((x) => x.y1 - x.y0 < 46 && x.y1 - x.y0 >= 14 && x.x1 - x.x0 > 60).slice(0, 90)) {
-        const mine = words.filter((w) => { const x = (w.x0 + w.x1) / 2, y = (w.y0 + w.y1) / 2; return x > c.x0 && x < c.x1 && y > c.y0 - 4 && y < c.y1 + 4; });
-        if (!mine.length || mine.some((w) => /\d\s*[:.]\s*\d\d/.test(w.text))) continue;
-        const k = Math.min(4, 60 / (c.y1 - c.y0)), r = await ocrWorker.recognize(toImage(enlarged(page, c, k)), {}, { text: false, blocks: true });
-        const again = (r.data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))).filter((w) => /[A-Za-z0-9]/.test(w.text))
-          .map((w) => ({ text: w.text.trim(), x0: c.x0 + (w.bbox.x0 - 16) / k, x1: c.x0 + (w.bbox.x1 - 16) / k, y0: c.y0 + 2, y1: c.y1 - 2 }));
-        if (again.length) words = [...words.filter((w) => !mine.includes(w)), ...again];
+      const flat = (r) => (r.data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))).filter((w) => w.text.trim());
+      // One pass over the page for headings and anything outside the boxes…
+      await ocrWorker.setParameters({ tessedit_pageseg_mode: "11" });
+      words = flat(await ocrWorker.recognize(toImage(withoutLines(page, mask)), {}, { text: false, blocks: true })).filter((w) => w.confidence > 20).map((w) => ({ text: w.text.trim(), x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 }));
+      // …then every bit of small print on its own, enlarged from the untouched picture
+      const bottom = cells.length ? Math.max(...cells.map((c) => c.y1)) : 0, areas = [...cells];
+      if (cells.length > 20 && bottom < page.H - 40) areas.push({ x0: 4, x1: page.W - 4, y0: bottom + 6, y1: page.H - 4, key: true });
+      const bits = areas.flatMap((a) => piecesOf(page, mask, a.key ? a : { x0: a.x0 + 2, x1: a.x1 - 1, y0: a.y0 + 1, y1: a.y1 }).map((b) => ({ ...b, area: a })));
+      if (cells.length > 20 && bits.length <= 420) {
+        const read = [];
+        let mode = "";
+        for (const b of bits) {
+          const h = b.y1 - b.y0, want = h > 70 ? "6" : "7";
+          if (want !== mode) { await ocrWorker.setParameters({ tessedit_pageseg_mode: want }); mode = want; }
+          const k = Math.max(1, Math.min(5, 34 / h)), r = flat(await ocrWorker.recognize(toImage(snippet(raster, b, b.area, k)), {}, { text: false, blocks: true }));
+          b.k = k; b.at = read.length;
+          for (const w of r) read.push({ text: w.text.trim(), x0: b.x0 + (w.bbox.x0 - 16) / k - 2, x1: b.x0 + (w.bbox.x1 - 16) / k - 2, y0: h > 70 ? b.y0 + (w.bbox.y0 - 16) / k : b.y0, y1: h > 70 ? b.y0 + (w.bbox.y1 - 16) / k : b.y1 });
+        }
+        // The right-hand corners hold a batch or a teacher's code: read unclear ones again,
+        // allowing only the letters that can be there
+        const all = [...words, ...read], cls = all.map((w) => w.text).join(" ").match(/CLASS\s*[:\-]?\s*([A-Z]{1,4}\d)\b/)?.[1], prefix = batchCodes(all.map((w) => w.text)) || cls, codes = teacherCodes(all);
+        const letters = (list) => [...new Set(list.join(""))].join(""), swaps = [];
+        await ocrWorker.setParameters({ tessedit_pageseg_mode: "7" });
+        const tries = [...(prefix ? [[letters([prefix, "1234"]), (t) => (t.length === prefix.length + 1 && /[1-4]$/.test(t) && edits(t.slice(0, -1).toUpperCase(), prefix) <= 1 ? `${prefix}${t.slice(-1)}` : null)]] : []), ...(codes.length ? [[letters(["/", ...codes]), (t) => { const c = codes.find((x) => t.replace(/^\//, "") === x); return c ? `/${c}` : null; }]] : [])];
+        if (tries.length) for (const [i, b] of bits.entries()) {
+          const a = b.area, wide = a.x1 - a.x0;
+          if (a.key || b.x0 < a.x1 - wide * 0.34 || b.x1 - b.x0 > wide * 0.33 || b.x0 < a.x0 + wide * 0.5) continue;
+          const mine = read.slice(b.at, bits[i + 1]?.at ?? read.length), text = mine.map((w) => w.text).join("");
+          const good = tries.map(([, test]) => test(text)).find(Boolean);
+          if (good) { if (good !== text) swaps.push([mine, { text: good, x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1 }]); continue; }
+          for (const [allowed, test] of tries) {
+            await ocrWorker.setParameters({ tessedit_char_whitelist: allowed });
+            const hit = test(flat(await ocrWorker.recognize(toImage(snippet(raster, b, a, b.k)), {}, { text: false, blocks: true })).map((w) => w.text).join("").replace(/\s/g, ""));
+            if (hit) { swaps.push([mine, { text: hit, x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1 }]); break; }
+          }
+        }
+        await ocrWorker.setParameters({ tessedit_char_whitelist: "" });
+        for (const [old, now] of swaps) { for (const w of old) read.splice(read.indexOf(w), 1); read.push(now); }
+        const covered = (w) => { const x = (w.x0 + w.x1) / 2, y = (w.y0 + w.y1) / 2; return areas.some((a) => x > a.x0 && x < a.x1 && y > a.y0 - 3 && y < a.y1 + 3); };
+        // Blurry photos sometimes read better in one pass: keep whichever makes more sense
+        const closer = [...words.filter((w) => !covered(w)), ...read];
+        const worth = (r) => (r.ok ? r.entries.reduce((n, e) => n + (e.sure ? 1 : -0.4) + (e.sure && e.teacher ? 0.25 : 0) + (e.sure && e.room ? 0.25 : 0), 0) + r.subjects.filter((x) => x.name).length * 0.5 : -1);
+        if (worth(readTimetable({ boxes: cells, words: closer })) >= worth(readTimetable({ boxes: cells, words }))) words = closer;
       }
     }
     if (process.env.TIMETABLE_DEBUG) fs.writeFileSync(process.env.TIMETABLE_DEBUG, JSON.stringify({ cells, words }));
+    raw = { cells, words, H: page.H };
     return readTimetable({ boxes: cells, words });
   };
 
-  if (inner === "image") return { tables: [{ page: 1, ...(await read(await loadImage(buffer))) }] };
+  if (inner === "image") {
+    const picture = await loadImage(buffer), result = await read(picture);
+    // Chat apps shrink pictures until the small print is gone
+    if (Math.max(picture.width, picture.height) < 1500 && (!result.ok || result.entries.filter((e) => !e.sure).length > result.entries.length / 3)) return { tables: [{ page: 1, ok: false, reason: `This picture is only ${picture.width} by ${picture.height} pixels, so the small print can't be read. Upload the original PDF. If you only have a picture, open the timetable full screen, take a new screenshot and upload that directly, since chat apps shrink pictures.` }] };
+    return { tables: [{ page: 1, ...result }] };
+  }
   if (inner !== "pdf") throw new UserError("Upload the timetable as a photo (JPG, PNG) or a PDF.");
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const root = path.dirname(require.resolve("pdfjs-dist/package.json"));
@@ -196,7 +233,13 @@ async function readTimetableFile(buffer, inner) {
     const page = await doc.getPage(n), base = page.getViewport({ scale: 1 }), viewport = page.getViewport({ scale: WIDTH / base.width });
     const items = (await page.getTextContent()).items.filter((i) => i.str?.trim());
     // Split each run of text into words, sharing its width out by letters
-    const words = items.reduce((a, i) => a + i.str.length, 0) < 40 ? null : items.flatMap((i) => {
+    // Pieces of one word printed separately ("Arti" "fi" "cial") go back together
+    const joined = [];
+    for (const i of items) {
+      const p = joined[joined.length - 1], h = Math.hypot(i.transform[2], i.transform[3]);
+      if (p && Math.abs(p.transform[5] - i.transform[5]) < 1 && Math.abs(p.transform[4] + p.width - i.transform[4]) < h * 0.06 && !/\s$/.test(p.str) && !/^\s/.test(i.str)) { p.width = i.transform[4] + i.width - p.transform[4]; p.str += i.str; } else joined.push({ str: i.str, width: i.width, transform: i.transform });
+    }
+    const words = items.reduce((a, i) => a + i.str.length, 0) < 40 ? null : joined.flatMap((i) => {
       const [x, y] = viewport.convertToViewportPoint(i.transform[4], i.transform[5]), h = Math.hypot(i.transform[2], i.transform[3]) * viewport.scale, w = (i.width * viewport.scale) / i.str.length;
       return [...i.str.matchAll(/\S+/g)].map((m) => ({ text: m[0], x0: x + m.index * w, x1: x + (m.index + m[0].length) * w, y0: y - h * 0.8, y1: y + h * 0.2 }));
     });
@@ -204,7 +247,15 @@ async function readTimetableFile(buffer, inner) {
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport }).promise; page.cleanup();
     const heading = itemsToLines(items).slice(0, 5).join("  ").slice(0, 160);
-    tables.push({ page: n, heading, ...(await read(canvas, words)) });
+    const result = await read(canvas, words);
+    // The list of names can run over to the next page
+    if (!result.ok && above && raw.words.length) {
+      const down = (b) => ({ ...b, y0: b.y0 + above.raw.H, y1: b.y1 + above.raw.H });
+      const both = readTimetable({ boxes: [...above.raw.cells, ...raw.cells.map(down)], words: [...above.raw.words, ...raw.words.map(down)] });
+      if (both.ok && both.entries.length === above.table.entries.length) { Object.assign(above.table, both); above.raw = null; above = null; gc(); progress({ read: n, total: doc.numPages }); continue; }
+    }
+    const table = { page: n, heading, ...result };
+    tables.push(table); above = result.ok ? { table, raw } : null;
     gc(); progress({ read: n, total: doc.numPages });
   }
   return { tables };

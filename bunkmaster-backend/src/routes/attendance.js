@@ -12,6 +12,8 @@ const {
 
 const { bunkMath } = require("../utils/bunkMath");
 
+const { loadTimetable } = require("../utils/timetableOn");
+
 const router = express.Router({ mergeParams: true });
 
 // ─── POST /sync ───────────────────────────────────────────────
@@ -240,7 +242,9 @@ router.patch(
     body("entries").isArray({ min: 1 }),
     body("entries.*.userId").isString().notEmpty(),
     body("entries.*.subjectId").isString().notEmpty(),
-    body("entries.*.timetableSlotId").isString().notEmpty(),
+    // A class is on the timetable or an extra lecture
+    body("entries.*.timetableSlotId").optional({ nullable: true }).isString(),
+    body("entries.*.extraLectureId").optional({ nullable: true }).isString(),
     body("entries.*.status").isIn(["attended", "missed"]),
   ],
   async (req, res, next) => {
@@ -261,13 +265,15 @@ router.patch(
         return res.status(400).json({ error: "Some userIds are not members of this section" });
       }
 
-      const [subjects, slots] = await Promise.all([
+      const [subjects, slots, extras] = await Promise.all([
         prisma.subject.findMany({ where: { sectionId }, select: { id: true } }),
         prisma.timetableSlot.findMany({ where: { sectionId }, select: { id: true } }),
+        prisma.extraLecture.findMany({ where: { sectionId, date: targetDate }, select: { id: true, subjectId: true } }),
       ]);
+      const extraSubject = new Map(extras.map((e) => [e.id, e.subjectId]));
       const subjectIds = new Set(subjects.map((s) => s.id));
       const slotIds = new Set(slots.map((s) => s.id));
-      if (entries.some((e) => !subjectIds.has(e.subjectId) || !slotIds.has(e.timetableSlotId))) {
+      if (entries.some((e) => !subjectIds.has(e.subjectId) || (e.extraLectureId ? extraSubject.get(e.extraLectureId) !== e.subjectId : !slotIds.has(e.timetableSlotId)))) {
         return res.status(400).json({ error: "Some subjects or slots are not from this class" });
       }
 
@@ -281,18 +287,18 @@ router.patch(
           subjectId:  { in: [...new Set(entries.map((e) => e.subjectId))] },
           date:       targetDate,
         },
-        select: { id: true, userId: true, subjectId: true, timetableSlotId: true, status: true },
+        select: { id: true, userId: true, subjectId: true, timetableSlotId: true, extraLectureId: true, status: true },
       });
 
       const existingMap = new Map(
-        existing.map((r) => [`${r.userId}|${r.subjectId}|${r.timetableSlotId}`, r])
+        existing.map((r) => [`${r.userId}|${r.subjectId}|${r.extraLectureId || r.timetableSlotId}`, r])
       );
 
       const toCreate = [];
       const toUpdate = { attended: [], missed: [] };
 
       for (const entry of entries) {
-        const key = `${entry.userId}|${entry.subjectId}|${entry.timetableSlotId}`;
+        const key = `${entry.userId}|${entry.subjectId}|${entry.extraLectureId || entry.timetableSlotId}`;
         const rec = existingMap.get(key);
 
         if (rec) {
@@ -304,7 +310,8 @@ router.patch(
             userId:          entry.userId,
             subjectId:       entry.subjectId,
             date:            targetDate,
-            timetableSlotId: entry.timetableSlotId,
+            timetableSlotId: entry.extraLectureId ? null : entry.timetableSlotId,
+            extraLectureId:  entry.extraLectureId || null,
             status:          entry.status,
             markedByCR:      true,
           });
@@ -495,12 +502,12 @@ router.get(
         where: {
           date: dateOnly(req.params.date),
           subject: { sectionId: req.params.sectionId },
-          timetableSlotId: { not: null },
           status: { in: ["attended", "missed"] },
         },
-        select: { userId: true, subjectId: true, timetableSlotId: true, status: true, markedByCR: true },
+        select: { userId: true, subjectId: true, timetableSlotId: true, extraLectureId: true, status: true, markedByCR: true },
       });
-      res.json({ records });
+      const extras = await prisma.extraLecture.findMany({ where: { sectionId: req.params.sectionId, date: dateOnly(req.params.date) }, orderBy: [{ startTime: "asc" }, { createdAt: "asc" }], select: { id: true, startTime: true, online: true, batchNumber: true, reason: true, subject: { select: { id: true, name: true } } } });
+      res.json({ records, extras });
     } catch (err) { next(err); }
   }
 );
@@ -525,19 +532,21 @@ router.get(
         where:   { userId: req.user.id, date: targetDate, subject: { sectionId } },
         include: {
           subject:       { select: { id: true, name: true, teacher: true } },
-          timetableSlot: { select: { id: true, dayOfWeek: true, slotIndex: true, subjectId: true, teacher: true, room: true, labSlots: { where: { batchNumber: req.membership.batchNumber } } } },
+          timetableSlot: { select: { id: true, dayOfWeek: true, slotIndex: true } },
           extraLecture:  { select: { startTime: true, online: true, reason: true } },
           flag:          { select: { status: true, note: true } },
         },
       });
+      const slots = new Map((await loadTimetable(sectionId)).on(req.params.date).map((s) => [s.id, s]));
       const START = ["08:30", "09:30", "10:30", "11:30", "12:30", "13:15", "14:15", "15:15", "16:15"];
       const at = (r) => (r.timetableSlot ? START[r.timetableSlot.slotIndex] : r.extraLecture?.startTime) || "99";
       records.sort((a, b) => at(a).localeCompare(at(b)));
+      const moved = await prisma.roomChange.findMany({ where: { sectionId, date: targetDate, batchNumber: { in: [0, req.membership.batchNumber] } } });
       const placeOf = (r) => {
-        const t = r.timetableSlot;
+        const t = r.timetableSlot && slots.get(r.timetableSlot.id);
         if (!t) return {};
-        const own = t.subjectId === r.subjectId ? t : t.labSlots.find((l) => l.subjectId === r.subjectId);
-        return { teacher: own?.teacher || r.subject.teacher || null, room: own?.room || null };
+        const own = t.subjectId === r.subjectId ? t : t.labSlots.find((l) => l.subjectId === r.subjectId && l.batchNumber === req.membership.batchNumber);
+        return { teacher: own?.teacher || r.subject.teacher || null, room: own?.room || null, roomNow: moved.find((m) => m.timetableSlotId === t.id && m.subjectId === r.subjectId)?.room || null };
       };
 
       res.json({

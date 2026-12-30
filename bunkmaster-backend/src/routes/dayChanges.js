@@ -7,6 +7,7 @@ const express = require("express");
 const { body, param, validationResult } = require("express-validator");
 const prisma = require("../utils/prisma");
 const { requireAuth, requireSectionRole } = require("../middleware/auth");
+const { loadTimetable } = require("../utils/timetableOn");
 const { dateOnly, syncAttendanceForSection } = require("../utils/attendanceSync");
 
 const router = express.Router({ mergeParams: true });
@@ -14,18 +15,21 @@ const router = express.Router({ mergeParams: true });
 async function dayClasses(sectionId, date) {
   const dow = date.getUTCDay() - 1;
   if (dow < 0 || dow > 4) return [];
-  const [slots, cancellations] = await Promise.all([
-    prisma.timetableSlot.findMany({ where: { sectionId, dayOfWeek: dow, isBreak: false }, include: { subject: true, labSlots: { include: { subject: true }, orderBy: { batchNumber: "asc" } } }, orderBy: { slotIndex: "asc" } }),
+  const [timetable, cancellations, moved] = await Promise.all([
+    loadTimetable(sectionId),
     prisma.cancellation.findMany({ where: { sectionId, date } }),
+    prisma.roomChange.findMany({ where: { sectionId, date } }),
   ]);
+  const roomNow = (slotId, subjectId, batch) => moved.find((m) => m.timetableSlotId === slotId && m.subjectId === subjectId && m.batchNumber === (batch || 0))?.room || null;
+  const slots = timetable.on(date).filter((s) => s.dayOfWeek === dow);
   const off = (slotId, subjectId, batch) => cancellations.some((c) => c.timetableSlotId === slotId && c.subjectId === subjectId && (!c.batchNumber || c.batchNumber === batch));
   const out = [], continued = new Set();
   for (const s of slots) {
-    if (s.subject) out.push({ timetableSlotId: s.id, slotIndex: s.slotIndex, subjectId: s.subjectId, subject: s.subject.name, batchNumber: null, hours: 1, teacher: s.teacher || s.subject.teacher || null, room: s.room, cancelled: off(s.id, s.subjectId, null) });
+    if (s.subject) out.push({ timetableSlotId: s.id, slotIndex: s.slotIndex, subjectId: s.subjectId, subject: s.subject.name, batchNumber: null, hours: 1, teacher: s.teacher || s.subject.teacher || null, room: s.room, roomNow: roomNow(s.id, s.subjectId), cancelled: off(s.id, s.subjectId, null) });
     for (const l of s.labSlots) {
       if (!l.subject || continued.has(`${s.slotIndex}-${l.batchNumber}`)) continue;
       if (l.isLabPair) continued.add(`${s.slotIndex + 1}-${l.batchNumber}`);
-      out.push({ timetableSlotId: s.id, slotIndex: s.slotIndex, subjectId: l.subjectId, subject: l.subject.name, batchNumber: l.batchNumber, hours: l.isLabPair ? 2 : 1, teacher: l.teacher || l.subject.teacher || null, room: l.room, cancelled: off(s.id, l.subjectId, l.batchNumber) });
+      out.push({ timetableSlotId: s.id, slotIndex: s.slotIndex, subjectId: l.subjectId, subject: l.subject.name, batchNumber: l.batchNumber, hours: l.isLabPair ? 2 : 1, teacher: l.teacher || l.subject.teacher || null, room: l.room, roomNow: roomNow(s.id, l.subjectId, l.batchNumber), cancelled: off(s.id, l.subjectId, l.batchNumber) });
     }
   }
   return out;
@@ -95,6 +99,38 @@ router.post("/", requireAuth, requireSectionRole(["cr", "sr"]), [
     ]);
     await syncAttendanceForSection(sectionId, date, date);
     res.status(201).json({ cancelled: fresh.length });
+  } catch (err) { next(err); }
+});
+
+/**
+ * PUT /day-changes/:date/rooms { rooms: [{ timetableSlotId, subjectId, batchNumber, room }], notify? }
+ * Only for that day. An empty room goes back to the usual one.
+ */
+router.put("/:date/rooms", requireAuth, requireSectionRole(["cr", "sr"]), [
+  param("date").isISO8601(),
+  body("rooms").isArray({ min: 1, max: 60 }).withMessage("Type at least one room."),
+  body("rooms.*.room").isString().trim().isLength({ max: 60 }).withMessage("Keep room names under 60 characters."),
+  body("notify").optional().isBoolean().toBoolean(),
+], async (req, res, next) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    const { sectionId } = req.params, date = dateOnly(req.params.date), known = await dayClasses(sectionId, date), work = [], news = [];
+    const START = ["8:30", "9:30", "10:30", "11:30", "", "1:15", "2:15", "3:15", "4:15"];
+    for (const r of req.body.rooms) {
+      const c = known.find((k) => k.timetableSlotId === r.timetableSlotId && k.subjectId === r.subjectId && (k.batchNumber ?? null) === (r.batchNumber ?? null));
+      if (!c) return res.status(400).json({ error: "The timetable changed. Reload and try again." });
+      const key = { sectionId, date, timetableSlotId: c.timetableSlotId, subjectId: c.subjectId, batchNumber: c.batchNumber || 0 }, room = r.room === c.room ? "" : r.room;
+      if (room === (c.roomNow || "")) continue;
+      work.push(prisma.roomChange.deleteMany({ where: key }), ...(room ? [prisma.roomChange.create({ data: { ...key, room } })] : []));
+      if (!c.cancelled) news.push(`${START[c.slotIndex]} ${c.subject}${c.batchNumber ? ` (batch ${c.batchNumber})` : ""}: ${room || c.room || "usual room"}`);
+    }
+    if (news.length && req.body.notify) {
+      const label = date.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+      work.push(prisma.announcement.create({ data: { sectionId, title: `Room change on ${label}`, body: news.join("\n"), type: "notice", date, createdById: req.user.id } }));
+    }
+    await prisma.$transaction(work);
+    res.json({ changed: work.length ? news.length : 0 });
   } catch (err) { next(err); }
 });
 

@@ -4,7 +4,8 @@ import { useAuth } from "../context/AuthContext";
 import { getTimetableImport, saveTimetableImport, uploadTimetable } from "../api/everyday";
 import { getTimetable } from "../api/timetable";
 import { listSubjects } from "../api/subjects";
-import { DAY_NAMES, TIME_SLOTS } from "../utils/dates";
+import { classesOf, compareTimetable } from "../utils/compareTimetable";
+import { DAY_NAMES, TIME_SLOTS, formatFriendlyDate, todayISO } from "../utils/dates";
 import { Title } from "../components/motion";
 import "./Prep.css";
 import "../components/Everyday.css";
@@ -25,7 +26,10 @@ export default function TimetableImport() {
   const [subs, setSubs] = useState([]);
   const [classes, setClasses] = useState([]);
   const [have, setHave] = useState([]);
-  const [filled, setFilled] = useState(false);
+  const [saved, setSaved] = useState([]); // classes in the timetable they have now
+  const [startDate, setStartDate] = useState(todayISO());
+  const [onlyChanges, setOnlyChanges] = useState(false);
+  const filled = saved.length > 0;
   const [openId, setOpenId] = useState(null);
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
@@ -35,6 +39,8 @@ export default function TimetableImport() {
   if (!isClassAdmin) return <div className="app-shell"><div className="empty"><h2>CR and SR only</h2><p>Your class rep uploads the timetable.</p></div></div>;
 
   function show(t) {
+    // A printed "w.e.f." date is used if it's anywhere near now
+    if (t.startDate && Math.abs(new Date(t.startDate) - Date.now()) < 45 * 86400000) setStartDate(t.startDate);
     const names = Object.fromEntries(t.teachers.map((x) => [x.initials.toUpperCase(), x.name]));
     const main = Object.fromEntries(t.subjects.map((s) => [s.key, s.teacher]));
     setSubs(t.subjects.map((s) => ({ ...s, choice: s.subjectId || NEW })));
@@ -52,7 +58,7 @@ export default function TimetableImport() {
       const { id } = await uploadTimetable(activeSectionId, f, setPercent);
       setStep("reading");
       const [subjects, tt] = await Promise.all([listSubjects(activeSectionId), getTimetable(activeSectionId)]);
-      setHave(subjects.subjects); setFilled(tt.timetable.some((s) => s.subject || s.labSlots?.some((l) => l.subject)));
+      setHave(subjects.subjects); const now = classesOf(tt.timetable); setSaved(now); setOnlyChanges(now.length > 0);
       let misses = 0;
       while (alive.current) {
         await new Promise((r) => { setTimeout(r, 2500); });
@@ -68,6 +74,8 @@ export default function TimetableImport() {
   const subOf = (key) => subs.find((s) => s.key === key);
   const nameOf = (s) => (!s ? "Choose a subject" : s.choice === NEW ? s.name : have.find((h) => h.id === s.choice)?.name);
   const unsure = classes.filter((c) => c.unsure).length;
+  const { notes, gone } = filled ? compareTimetable(saved, classes.map((c) => ({ ...c, subjectId: subOf(c.key)?.choice === NEW ? null : subOf(c.key)?.choice }))) : { notes: new Map(), gone: [] };
+  const changes = notes.size + gone.length;
 
   function addSubject() {
     const key = `added-${nextId++}`;
@@ -81,14 +89,14 @@ export default function TimetableImport() {
     const lost = classes.find((c) => !subOf(c.key)), blank = used.find((s) => s.choice === NEW && s.name.trim().length < 2);
     if (lost) { setOpenId(lost.id); setError(`Choose a subject for ${DAY_NAMES[lost.day]} ${TIME_SLOTS[lost.slotIndex]}, or remove that class.`); return; }
     if (blank) { setError(`Type the full name of ${blank.short || "the subject you added"}.`); document.getElementById(`name-${blank.key}`)?.focus(); return; }
-    if (filled && !window.confirm("Replace the current timetable with this one? Attendance that's already marked is kept.")) return;
     setBusy(true); setError(null);
     try {
       await saveTimetableImport(activeSectionId, {
+        ...(filled ? { from: startDate } : {}),
         subjects: used.map((s) => ({ key: s.key, subjectId: s.choice === NEW ? null : s.choice, name: nameOf(s).trim(), shortName: s.short, teacher: s.teacher.trim(), teacherInitials: s.teacherInitials })),
         entries: classes.map((c) => ({ day: c.day, slotIndex: c.slotIndex, hours: c.hours, batch: c.batch, lab: c.lab, key: c.key, teacher: (c.teacher || subOf(c.key).teacher).trim(), room: c.room.trim() })),
       });
-      navigate("/timetable", { state: { saved: "Timetable saved. Everyone's Today page uses it from now on." } });
+      navigate("/timetable", { state: { saved: filled ? `New timetable saved. It counts from ${formatFriendlyDate(startDate)}, and earlier days keep the old one.` : "Timetable saved. Everyone's Today page uses it now." } });
     } catch (err) { setError(err.message); setBusy(false); }
   }
 
@@ -119,6 +127,14 @@ export default function TimetableImport() {
             {file && <details style={{ marginTop: 14 }}><summary>Show what I uploaded</summary><div className="imp__pic">{file.type === "application/pdf" ? <iframe title="Uploaded timetable" src={file.url} /> : <img src={file.url} alt="The timetable you uploaded" />}</div></details>}
           </div>
 
+          {filled && (
+            <div className="surface imp__start">
+              <div className="field" style={{ margin: 0 }}><label htmlFor="starts">First day of this timetable</label><input id="starts" type="date" value={startDate} onChange={(e) => e.target.value && setStartDate(e.target.value)} required /></div>
+              <p>{changes ? <><strong>{changes} {changes === 1 ? "difference" : "differences"} from the timetable you have now.</strong> Days before the date keep the old one, so nobody's past attendance changes.</> : "This is the same as the timetable you have now."}</p>
+              {changes > 0 && <label className="check"><input type="checkbox" checked={onlyChanges} onChange={(e) => setOnlyChanges(e.target.checked)} />Show only what's different</label>}
+            </div>
+          )}
+
           <section>
             <h2>Subjects</h2>
             <ul className="imp__subs">{subs.map((s) => (
@@ -135,17 +151,19 @@ export default function TimetableImport() {
           <section>
             <h2>Classes</h2>
             {DAYS.map((name, day) => {
+              const lost = gone.filter((c) => c.day === day), hiding = filled && onlyChanges;
               const list = classes.filter((c) => c.day === day).sort((a, b) => a.slotIndex - b.slotIndex || (a.batch || 0) - (b.batch || 0) || a.id - b.id);
               const empty = TIME_SLOTS.filter((t, i) => t !== "BREAK" && !list.some((c) => i >= c.slotIndex && i < c.slotIndex + c.hours));
               return (
                 <div key={name} className="imp__day"><h3>{name}</h3>
-                  {empty.length > 0 && <p className="text-caution">Nothing found at {empty.join(", ")}. If there's a class then, add it.</p>}
-                  <ul>{list.map((c) => {
+                  {empty.length > 0 && !hiding && <p className="text-caution">Nothing found at {empty.join(", ")}. If there's a class then, add it.</p>}
+                  {hiding && !lost.length && !list.some((c) => notes.has(c.id) || c.unsure || openId === c.id) && <p className="text-ghost">No changes</p>}
+                  <ul>{list.filter((c) => !hiding || notes.has(c.id) || c.unsure || openId === c.id).map((c) => {
                     const s = subOf(c.key), who = c.teacher || s?.teacher, open = openId === c.id;
                     return (
                       <li key={c.id} className={`imp__cls ${c.unsure ? "is-unsure" : ""}`}>
                         <div className="imp__line"><b>{TIME_SLOTS[c.slotIndex]}</b>
-                          <div>{nameOf(s) || s?.short}{c.batch ? `, batch ${c.batch}` : ""}{c.hours > 1 ? ", 2 hours" : ""}<small>{[who, c.room].filter(Boolean).join(", ") || "No teacher or room found"}</small></div>
+                          <div>{nameOf(s) || s?.short}{c.batch ? `, batch ${c.batch}` : ""}{c.hours > 1 ? ", 2 hours" : ""}{notes.has(c.id) && <span className="imp__note">{notes.get(c.id)}</span>}<small>{[who, c.room].filter(Boolean).join(", ") || "No teacher or room found"}</small></div>
                           <button type="button" className="btn btn--ghost btn--sm" aria-expanded={open} onClick={() => setOpenId(open ? null : c.id)}>{open ? "Close" : "Edit"}</button></div>
                         {open && (
                           <div className="imp__edit">
@@ -160,13 +178,13 @@ export default function TimetableImport() {
                         )}
                         {c.unsure && !open && <button type="button" className="btn btn--link" onClick={() => patch(c.id, {})}>This is right</button>}
                       </li>);
-                  })}</ul>
+                  })}{lost.map((c) => <li key={`${c.slotIndex}-${c.batch}`} className="imp__gone">{TIME_SLOTS[c.slotIndex]} {c.name}{c.batch ? `, batch ${c.batch}` : ""} is no longer there</li>)}</ul>
                   <button type="button" className="btn btn--ghost btn--sm" onClick={() => addClass(day)}>Add a class</button>
                 </div>);
             })}
           </section>
 
-          <div className="imp__save"><p>{unsure ? `${unsure} still marked yellow. Check them against your timetable.` : filled ? "This replaces the current timetable." : "Nothing is saved until you press the button."}</p>
+          <div className="imp__save"><p>{unsure ? `${unsure} still marked yellow. Check them against your timetable.` : filled ? `This one counts from ${formatFriendlyDate(startDate)}.` : "Nothing is saved until you press the button."}</p>
             <div className="row"><button className="btn btn--ghost" onClick={() => { setStep("pick"); setError(null); }} disabled={busy}>Start over</button><button className="btn btn--primary" onClick={save} disabled={busy || !classes.length}>{busy ? "Saving…" : "Save timetable"}</button></div></div>
           {error && <div className="error-banner" role="alert">{error}</div>}
         </div>

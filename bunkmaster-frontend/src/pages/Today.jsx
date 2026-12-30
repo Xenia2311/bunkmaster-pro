@@ -6,9 +6,10 @@ import { listCancellations } from "../api/cancellations";
 import { listHolidays } from "../api/holidays";
 import { todayISO, formatFriendlyDate, shiftDate, timetableDayOfWeek, TIME_SLOTS } from "../utils/dates";
 import { flagMark, listFlags } from "../api/everyday";
-import { Link } from "react-router-dom";
 import Dots from "../components/Dots";
 import DayChange from "../components/DayChange";
+import DayLectures from "../components/DayLectures";
+import PausedBar from "../components/PausedBar";
 import QuickMark from "../components/QuickMark";
 import FlagList from "../components/FlagList";
 import { Pen, Title } from "../components/motion";
@@ -50,6 +51,9 @@ export default function Today() {
   const [updatingId, setUpdatingId] = useState(null);
 
   const [changing, setChanging] = useState(false);
+  const [adding, setAdding]   = useState(false);
+  const [pausedFrom, setPausedFrom] = useState(null);
+  const [extras, setExtras]   = useState([]);
   const [notice, setNotice]   = useState(null);
   const [flags, setFlags]     = useState([]);
   const [flagging, setFlagging] = useState(null); // { id, note }
@@ -84,6 +88,12 @@ export default function Today() {
     listFlags(activeSectionId).then((r) => setFlags(r.flags)).catch(() => {});
   }, [isClassAdmin, activeSectionId]);
 
+  useEffect(() => {
+    if (!activeSectionId || isPast) return;
+    getTimetable(activeSectionId).then((t) => setPausedFrom(t.pausedFrom || null)).catch(() => {});
+  }, [activeSectionId, isPast, round]);
+  const paused = pausedFrom && date >= pausedFrom;
+
   async function sendFlag(e, r) {
     e.preventDefault();
     setError(null);
@@ -94,7 +104,7 @@ export default function Today() {
     } catch (err) { setError(err.message); }
   }
   function changed(message) {
-    setChanging(false); setNotice(message); setTimeout(() => setNotice(null), 6000);
+    setChanging(false); setAdding(false); setNotice(message); setTimeout(() => setNotice(null), 6000);
     load(); setRound((n) => n + 1);
   }
 
@@ -104,14 +114,15 @@ export default function Today() {
     let stale = false;
     Promise.all([
       getMembers(activeSectionId, { full: false }),
-      getTimetable(activeSectionId),
+      getTimetable(activeSectionId, date),
       listCancellations(activeSectionId, { from: date, to: date }),
       listHolidays(activeSectionId, { from: date, to: date }),
       getClassDay(activeSectionId, date),
     ]).then(([m, tt, c, h, day]) => {
       if (stale) return;
       // Start from what is already saved, so reopening a day shows it
-      setBulkState(Object.fromEntries(day.records.map((r) => [`${r.userId}-${r.timetableSlotId}-${r.subjectId}`, r.status])));
+      setBulkState(Object.fromEntries(day.records.map((r) => [`${r.userId}-${r.extraLectureId || r.timetableSlotId}-${r.subjectId}`, r.status])));
+      setExtras(day.extras || []);
       setMembers(sortMembers(m.members));
       setTimetable(tt.timetable);
       setCancelled(c.cancellations || []);
@@ -144,7 +155,8 @@ export default function Today() {
    * - Labs show only students of that batch
    */
   function buildEffectiveSlots() {
-    if (isHoliday || dayOfWeek === null) return [];
+    const added = extras.map((x) => ({ type: "extra", slot: { id: x.id }, subject: x.subject, batchNumber: x.batchNumber, extra: x, slotMembers: x.batchNumber ? members.filter((m) => m.batchNumber === x.batchNumber) : members }));
+    if (isHoliday || dayOfWeek === null) return added;
 
     const daySlots = timetable
       .filter((s) => s.dayOfWeek === dayOfWeek && !s.isBreak)
@@ -198,7 +210,8 @@ export default function Today() {
       }
     }
 
-    return result;
+    const at = (e) => (e.extra ? e.extra.startTime || "99" : TIME_SLOTS[e.slot.slotIndex]);
+    return [...result, ...added].sort((a, b) => at(a).localeCompare(at(b)));
   }
 
   const effectiveSlots = crMode ? buildEffectiveSlots() : [];
@@ -227,7 +240,7 @@ export default function Today() {
             entries.push({
               userId:          member.userId,
               subjectId:       es.subject.id,
-              timetableSlotId: es.slot.id,
+              ...(es.extra ? { extraLectureId: es.extra.id } : { timetableSlotId: es.slot.id }),
               status,
             });
           }
@@ -301,7 +314,7 @@ export default function Today() {
           >Next</button>
           <input type="date" className="input today-jump" aria-label="Go to a date" value={date} max={today}
             onChange={(e) => { if (e.target.value && e.target.value <= today) { setDate(e.target.value); setBulkState({}); setSaveSuccess(false); setIsHoliday(false); setHolidayName(""); } }} />
-          {isClassAdmin && !changing && <button className="btn btn--ghost btn--sm" onClick={() => setChanging(true)}>Something changed?</button>}
+          {isClassAdmin && !changing && !adding && <><button className={`btn btn--sm ${paused ? "btn--primary" : "btn--ghost"}`} onClick={() => setAdding(true)}>Add lectures</button><button className="btn btn--ghost btn--sm" onClick={() => setChanging(true)}>Something changed?</button></>}
           {isClassAdmin && (
             <button
               className={`btn btn--sm ${crMode ? "btn--caution" : "btn--primary"}`}
@@ -317,6 +330,8 @@ export default function Today() {
       {saveSuccess && <div className="success-banner">Attendance saved.</div>}
 
       {notice      && <div className="success-banner" role="status">{notice}</div>}
+      {pausedFrom && !isPast && <PausedBar sectionId={activeSectionId} from={pausedFrom} canEdit={isClassAdmin} onError={setError} onResumed={changed} />}
+      {adding && <DayLectures sectionId={activeSectionId} startDate={date} onDone={changed} onClose={() => setAdding(false)} />}
       {changing && <DayChange sectionId={activeSectionId} startDate={date} onDone={changed} onClose={() => setChanging(false)} />}
       {isClassAdmin && <FlagList sectionId={activeSectionId} flags={flags} onError={setError} onSettled={(id) => { setFlags((p) => p.filter((f) => f.id !== id)); load(); setRound((n) => n + 1); }} />}
 
@@ -327,7 +342,8 @@ export default function Today() {
           <section className="dots-box night">
             <Dots words={["no class", "enjoy"]} />
             <h2>Nothing to mark</h2>
-            <p>It's a weekend, a holiday, or nothing is on the timetable for this day.</p>
+            <p>{paused ? (isClassAdmin ? "You're not following the timetable. Add the lectures that happen today." : "Your class rep hasn't added any lectures for this day.") : "It's a weekend, a holiday, or nothing is on the timetable for this day."}</p>
+            {paused && isClassAdmin && !adding && <div className="row"><button className="btn btn--primary" onClick={() => { setAdding(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Add lectures</button></div>}
           </section>
         ) : (
           <div className="today-list">
@@ -342,7 +358,8 @@ export default function Today() {
                       {r.status === "missed" && <Pen mark="cross" color="red" width={7} />}</div>
                     <div className="today-row__meta">
                       <b>{r.slotIndex !== null ? TIME_SLOTS[r.slotIndex] : r.extra?.startTime || "Extra lecture"}</b>
-                      {[r.extra?.startTime && "extra lecture", r.extra?.online && "online", r.teacher, r.room].filter(Boolean).map((x) => `, ${x}`)}
+                      {[r.extra?.startTime && "extra lecture", r.extra?.online && "online", r.teacher, r.room && !r.roomNow && `usually ${r.room}`, r.extra?.reason].filter(Boolean).map((x) => `, ${x}`)}
+                      {r.roomNow && <span className="room-now">{r.roomNow}{r.room && <s>{r.room}</s>}</span>}
                       {r.markedByCR && <span className="today__cr-badge">CR</span>}
                     </div>
                   </div>
@@ -386,20 +403,20 @@ export default function Today() {
       {/* ── CR bulk attendance ── */}
       {crMode && (
         <div className="cr-attendance">
-          {isHoliday ? (
+          {isHoliday && !effectiveSlots.length ? (
             <div className="surface today-empty">
               <h3>🏖️ Holiday — {holidayName}</h3>
               <p>No classes to mark for this day.</p>
             </div>
-          ) : dayOfWeek === null ? (
-            <div className="surface today-empty"><h3>Weekend</h3><p>The timetable has no classes today. Had an extra one? <Link to="/extra-lectures">Mark it on Extra lectures</Link>.</p></div>
+          ) : dayOfWeek === null && !effectiveSlots.length ? (
+            <div className="surface today-empty"><h3>Weekend</h3><p>The timetable has no classes today. Had an extra one? Press Add lectures.</p></div>
           ) : effectiveSlots.length === 0 ? (
             <div className="surface today-empty">
               <h3>No lectures to mark</h3>
               <p>
                 {cancelledCount > 0
                   ? `All ${cancelledCount} slot(s) are cancelled.`
-                  : "Nothing is scheduled in the timetable for this day."}
+                  : paused ? "You're not following the timetable. Press Add lectures to say what was taught." : "Nothing is scheduled in the timetable for this day."}
               </p>
             </div>
           ) : (
@@ -425,6 +442,7 @@ export default function Today() {
                     <div>
                       <div className="cr-slot__subject">
                         {es.subject.name}
+                        {es.type === "extra" && es.batchNumber && <span className="cr-slot__batch-badge">Batch {es.batchNumber}</span>}
                         {es.type === "lab" && (
                           <span className="cr-slot__batch-badge">
                             Batch {es.batchNumber}
@@ -432,7 +450,7 @@ export default function Today() {
                           </span>
                         )}
                       </div>
-                      <div className="eyebrow">{TIME_SLOTS[es.slot.slotIndex]}</div>
+                      <div className="eyebrow">{es.extra ? `${es.extra.startTime || "No time"}, added lecture${es.extra.online ? ", online" : ""}` : TIME_SLOTS[es.slot.slotIndex]}</div>
                     </div>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                       {idx > 0 && (

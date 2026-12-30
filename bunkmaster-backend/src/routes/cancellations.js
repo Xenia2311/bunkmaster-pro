@@ -2,6 +2,7 @@ const express = require("express");
 const { body, param, query, validationResult } = require("express-validator");
 const prisma = require("../utils/prisma");
 const { requireAuth, requireSectionRole } = require("../middleware/auth");
+const { loadTimetable } = require("../utils/timetableOn");
 const { syncAttendanceForSection, dateOnly, toDateKey, today: todayDate } = require("../utils/attendanceSync");
 
 const router = express.Router({ mergeParams: true });
@@ -28,19 +29,21 @@ router.get(
         include: {
           subject:       { select: { id: true, name: true } },
           timetableSlot: {
-            select: { id: true, dayOfWeek: true, slotIndex: true, labSlots: { select: { subjectId: true, isLabPair: true } } },
+            select: { id: true, dayOfWeek: true, slotIndex: true },
           },
         },
         orderBy: { date: "asc" },
       });
       // The second hour of a 2-hour lab is cancelled with the first; flag it so it isn't listed twice
+      const timetable = await loadTimetable(req.params.sectionId);
+      const labsOn = (c) => timetable.on(c.date).find((s) => s.id === c.timetableSlotId)?.labSlots || [];
       const pairStarts = new Set(
         cancellations
-          .filter((c) => c.timetableSlot.labSlots.some((l) => l.isLabPair && l.subjectId === c.subjectId))
+          .filter((c) => labsOn(c).some((l) => l.isLabPair && l.subjectId === c.subjectId))
           .map((c) => `${toDateKey(c.date)}|${c.subjectId}|${c.timetableSlot.slotIndex + 1}`)
       );
       res.json({
-        cancellations: cancellations.map(({ timetableSlot: { labSlots, ...slot }, ...c }) => ({
+        cancellations: cancellations.map(({ timetableSlot: slot, ...c }) => ({
           ...c,
           timetableSlot: slot,
           isSecondHour: pairStarts.has(`${toDateKey(c.date)}|${c.subjectId}|${slot.slotIndex}`),
@@ -78,7 +81,6 @@ router.post(
 
       const slot = await prisma.timetableSlot.findFirst({
         where: { id: timetableSlotId, sectionId },
-        include: { labSlots: true },
       });
       if (!slot) return res.status(400).json({ error: "timetableSlotId is invalid for this section" });
       if (slot.isBreak) return res.status(400).json({ error: "Cannot cancel a break slot" });
@@ -103,7 +105,7 @@ router.post(
       });
 
       // Auto-cancel paired lab slot (next slot) if this lab has isLabPair=true
-      const pairedLabSlot = slot.labSlots.find((l) => l.subjectId === subjectId && l.isLabPair);
+      const pairedLabSlot = ((await loadTimetable(sectionId)).on(targetDate).find((s) => s.id === slot.id)?.labSlots || []).find((l) => l.subjectId === subjectId && l.isLabPair);
       let pairedCancellation = null;
 
       if (pairedLabSlot) {
@@ -174,20 +176,7 @@ router.get(
       const searchStart = new Date(today); searchStart.setUTCDate(searchStart.getUTCDate() + 1);
       const searchEnd   = new Date(searchStart); searchEnd.setUTCDate(searchEnd.getUTCDate() + windowDays - 1);
 
-      const timetableSlots = await prisma.timetableSlot.findMany({
-        where: { sectionId, isBreak: false },
-        include: {
-          subject:  { select: { id: true, name: true } },
-          labSlots: { include: { subject: { select: { id: true, name: true } } } },
-        },
-        orderBy: [{ dayOfWeek: "asc" }, { slotIndex: "asc" }],
-      });
-
-      const slotsByDay = new Map();
-      for (const slot of timetableSlots) {
-        if (!slotsByDay.has(slot.dayOfWeek)) slotsByDay.set(slot.dayOfWeek, []);
-        slotsByDay.get(slot.dayOfWeek).push(slot);
-      }
+      const timetable = await loadTimetable(sectionId);
 
       const holidays = await prisma.holidayCalendar.findMany({
         where: { sectionId, date: { gte: searchStart, lte: searchEnd } },
@@ -213,7 +202,7 @@ router.get(
         const dayOfWeek = jsDay - 1;
         if (holidayKeys.has(dateKey)) continue;
 
-        const daySlots = slotsByDay.get(dayOfWeek) || [];
+        const daySlots = timetable.on(dateKey).filter((s) => s.dayOfWeek === dayOfWeek);
         for (const slot of daySlots) {
           if (rescheduleKeys.has(`${dateKey}|${slot.id}`)) continue;
           const lectureEmpty  = !slot.subjectId;
@@ -266,11 +255,11 @@ router.post(
 
       const targetSlot = await prisma.timetableSlot.findFirst({
         where: { id: timetableSlotId, sectionId },
-        include: { labSlots: true },
       });
+      const there = (await loadTimetable(sectionId)).on(rescheduledDate).find((s) => s.id === timetableSlotId);
       if (!targetSlot) return res.status(400).json({ error: "timetableSlotId is invalid" });
       if (targetSlot.isBreak) return res.status(400).json({ error: "Cannot reschedule into a break slot" });
-      if (targetSlot.subjectId || targetSlot.labSlots.some((l) => l.subjectId)) {
+      if (there?.subjectId || there?.labSlots.length) {
         return res.status(409).json({ error: "That slot already has a class" });
       }
       if (rescheduledDate.getUTCDay() - 1 !== targetSlot.dayOfWeek) {
@@ -335,9 +324,10 @@ router.delete("/:cancellationId", requireAuth, requireSectionRole(["cr", "sr"]),
     const sectionId = req.params.sectionId;
     const c = await prisma.cancellation.findFirst({
       where: { id: req.params.cancellationId, sectionId },
-      include: { timetableSlot: { include: { labSlots: true } } },
+      include: { timetableSlot: true },
     });
     if (!c) return res.status(404).json({ error: "Cancellation not found" });
+    c.timetableSlot.labSlots = (await loadTimetable(sectionId)).on(c.date).find((s) => s.id === c.timetableSlotId)?.labSlots || [];
     if (c.status === "rescheduled") {
       return res.status(400).json({ error: "Remove the make-up class first, then undo the cancellation." });
     }

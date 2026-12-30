@@ -71,18 +71,18 @@ router.post("/", [
 
       const dayBefore = new Date(start.getTime() - DAY), end = dayBefore < now ? dayBefore : now;
       const old = await tx.section.create({ data: {
-        branch: live.branch, year: live.year, division: live.division, institutionName: live.institutionName, batchRanges: live.batchRanges ?? undefined,
+        branch: live.branch, year: live.year, division: live.division, institutionName: live.institutionName, batchRanges: live.batchRanges ?? undefined, timetableFrom: live.timetableFrom, pausedFrom: live.pausedFrom,
         semester: oldName || live.semester, semesterStartDate: live.semesterStartDate, semesterEndDate: end, archivedAt: new Date(), liveSectionId: sectionId,
         joinCode: `past-${crypto.randomUUID()}`, // join codes are upper case, so nobody can join this
       } });
       const move = { where: { sectionId }, data: { sectionId: old.id } }, before = { where: { sectionId, date: { lt: start } }, data: { sectionId: old.id } };
       await tx.subject.updateMany(move); await tx.timetableSlot.updateMany(move); await tx.cancellation.updateMany(move);
-      await tx.extraLecture.updateMany(move); await tx.studyDocument.updateMany(move);
+      await tx.extraLecture.updateMany(move); await tx.timetableVersion.updateMany(move); await tx.roomChange.updateMany(move); await tx.studyDocument.updateMany(move);
       // Holidays and notices for the new semester stay
       await tx.holidayCalendar.updateMany(before); await tx.announcement.updateMany(before);
       await tx.attendanceRecord.deleteMany({ where: { subject: { sectionId: old.id }, status: "not_yet_occurred", date: { gt: end } } });
       await tx.timetableSlot.createMany({ data: blankSlots(sectionId) });
-      await tx.section.update({ where: { id: sectionId }, data: { semester: newName || null, semesterStartDate: start, ...(year ? { year } : {}) } });
+      await tx.section.update({ where: { id: sectionId }, data: { semester: newName || null, semesterStartDate: start, timetableFrom: null, pausedFrom: null, ...(year ? { year } : {}) } });
       if (!keepOld) { await removeSection(tx, old.id); return { deleted: true }; }
       const members = await tx.sectionMembership.findMany({ where: { sectionId } });
       await tx.sectionMembership.createMany({ data: members.map(({ userId, role, batchNumber, rollNumber, targetPercent, joinedAt }) => ({ userId, role, batchNumber, rollNumber, targetPercent, joinedAt, sectionId: old.id })) });
@@ -103,13 +103,13 @@ router.post("/:pastId/restore", async (req, res, next) => {
       if (await tx.subject.count({ where: { sectionId } })) throw fail(409, "The new semester already has subjects. Delete those first.");
       const old = await tx.section.findUnique({ where: { id: pastId } });
       const back = { where: { sectionId: pastId }, data: { sectionId } };
-      await tx.timetableSlot.deleteMany({ where: { sectionId } });
+      await tx.timetableSlot.deleteMany({ where: { sectionId } }); await tx.timetableVersion.deleteMany({ where: { sectionId } });
       await tx.subject.updateMany(back); await tx.timetableSlot.updateMany(back); await tx.cancellation.updateMany(back);
-      await tx.extraLecture.updateMany(back); await tx.studyDocument.updateMany(back); await tx.announcement.updateMany(back);
+      await tx.extraLecture.updateMany(back); await tx.timetableVersion.updateMany(back); await tx.roomChange.updateMany(back); await tx.studyDocument.updateMany(back); await tx.announcement.updateMany(back);
       const days = (await tx.holidayCalendar.findMany({ where: { sectionId }, select: { date: true } })).map((h) => h.date);
       if (days.length) await tx.holidayCalendar.deleteMany({ where: { sectionId: pastId, date: { in: days } } });
       await tx.holidayCalendar.updateMany(back);
-      await tx.section.update({ where: { id: sectionId }, data: { semester: old.semester, semesterStartDate: old.semesterStartDate, year: old.year } });
+      await tx.section.update({ where: { id: sectionId }, data: { semester: old.semester, semesterStartDate: old.semesterStartDate, timetableFrom: old.timetableFrom, pausedFrom: old.pausedFrom, year: old.year } });
       await tx.section.delete({ where: { id: pastId } });
     }, LONG);
     res.json({ success: true });

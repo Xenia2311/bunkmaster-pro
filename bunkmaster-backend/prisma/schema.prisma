@@ -93,6 +93,8 @@ model Section {
   archivedAt        DateTime?
   semesterEndDate   DateTime?    @db.Date
   liveSectionId     String?
+  timetableFrom     DateTime?    @db.Date // the newest timetable starts here; empty = with the semester
+  pausedFrom        DateTime?    @db.Date // from here the class follows no timetable
   batchRanges       Json? // [{ from, to, batch }] by roll number, also used for people who join later
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
@@ -107,6 +109,8 @@ model Section {
   studyDocuments StudyDocument[]
   combinedFiles  CombinedFile[]
   studySettings  StudySettings[]
+  timetableVersions TimetableVersion[]
+  roomChanges    RoomChange[]
 
   // Uniqueness (institution + branch + year + division) is checked in routes/sections.js
   @@index([branch, year])
@@ -192,6 +196,34 @@ model TimetableSlot {
 
   @@unique([sectionId, dayOfWeek, slotIndex])
   @@index([sectionId])
+}
+
+/// An earlier timetable and the dates it was followed. No slots = no timetable then.
+model TimetableVersion {
+  id        String    @id @default(uuid())
+  sectionId String
+  from      DateTime? @db.Date
+  to        DateTime  @db.Date
+  slots     Json
+  createdAt DateTime  @default(now())
+  section   Section   @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([sectionId, to])
+}
+
+/// A class held somewhere else on one day
+model RoomChange {
+  id              String   @id @default(uuid())
+  sectionId       String
+  date            DateTime @db.Date
+  timetableSlotId String
+  subjectId       String
+  batchNumber     Int      @default(0) // 0 = the whole class
+  room            String
+  createdAt       DateTime @default(now())
+  section         Section  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@unique([sectionId, date, timetableSlotId, subjectId, batchNumber])
 }
 
 // Per-batch lab assignment for a given timetable slot

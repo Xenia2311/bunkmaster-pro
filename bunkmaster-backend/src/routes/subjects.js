@@ -93,6 +93,48 @@ router.post("/bulk", requireAuth, requireSectionRole(["cr", "sr"]), [
   } catch (err) { next(err); }
 });
 
+/** GET /subjects/teachers: who teaches what, on the subject itself or on one of its labs */
+router.get("/teachers", requireAuth, requireSectionRole(null), async (req, res, next) => {
+  try {
+    const { sectionId } = req.params, teachers = new Map();
+    const [subjects, slots, labs] = await Promise.all([
+      prisma.subject.findMany({ where: { sectionId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, teacher: true } }),
+      prisma.timetableSlot.findMany({ where: { sectionId, subjectId: { not: null }, teacher: { not: null } }, select: { subjectId: true, teacher: true } }),
+      prisma.timetableLabSlot.findMany({ where: { timetableSlot: { sectionId }, subjectId: { not: null }, teacher: { not: null } }, select: { subjectId: true, teacher: true } }),
+    ]);
+    const named = new Set();
+    const add = (teacher, id) => { if (!teacher) return; if (!teachers.has(teacher)) teachers.set(teacher, new Set()); teachers.get(teacher).add(id); named.add(id); };
+    subjects.forEach((s) => add(s.teacher, s.id)); [...slots, ...labs].forEach((s) => add(s.teacher, s.subjectId));
+    res.json({ teachers: [...teachers].map(([name, ids]) => ({ name, subjects: subjects.filter((s) => ids.has(s.id)).map(({ id, name: n }) => ({ id, name: n })) })).sort((a, b) => a.name.localeCompare(b.name)), without: subjects.filter((s) => !named.has(s.id)).map(({ id, name }) => ({ id, name })) });
+  } catch (err) { next(err); }
+});
+
+/**
+ * POST /subjects/replace-teacher { from, to, initials?, subjectIds }
+ * Changes the name on those subjects and on their lectures and labs in the timetable.
+ * An empty `to` means nobody has been assigned yet.
+ */
+router.post("/replace-teacher", requireAuth, requireSectionRole(["cr", "sr"]), [
+  body("from").isString().trim().notEmpty().withMessage("Choose the teacher who changed."),
+  body("to").optional({ nullable: true }).isString().trim().isLength({ max: 100 }).withMessage("Keep names under 100 characters."),
+  body("initials").optional({ nullable: true }).isString().trim().isLength({ max: 10 }).withMessage("Keep initials under 10 characters."),
+  body("subjectIds").isArray({ min: 1, max: 60 }).withMessage("Choose at least one subject."),
+  body("subjectIds.*").isString(),
+], async (req, res, next) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    const { sectionId } = req.params, { from, subjectIds } = req.body, to = req.body.to || null, subjectId = { in: subjectIds };
+    const [s, a, b] = await prisma.$transaction([
+      prisma.subject.updateMany({ where: { sectionId, id: subjectId, teacher: from }, data: { teacher: to, teacherInitials: to ? req.body.initials || null : null } }),
+      prisma.timetableSlot.updateMany({ where: { sectionId, subjectId, teacher: from }, data: { teacher: to } }),
+      prisma.timetableLabSlot.updateMany({ where: { timetableSlot: { sectionId }, subjectId, teacher: from }, data: { teacher: to } }),
+    ]);
+    if (!(s.count + a.count + b.count)) return res.status(404).json({ error: "That teacher isn't on those subjects any more. Reload the page." });
+    res.json({ subjects: await prisma.subject.findMany({ where: { sectionId }, orderBy: { createdAt: "asc" } }) });
+  } catch (err) { next(err); }
+});
+
 /**
  * PATCH /sections/:sectionId/subjects/:subjectId
  * CR/SR only: rename or update semesterTotal.

@@ -1,7 +1,8 @@
 import { api } from "./client";
 
-export function getTimetable(sectionId) {
-  return api.get(`/sections/${sectionId}/timetable`);
+/** With a date: the timetable that was followed that day. Without: the newest one. */
+export function getTimetable(sectionId, date) {
+  return api.get(`/sections/${sectionId}/timetable${date ? `?date=${date}` : ""}`);
 }
 
 /**

@@ -88,6 +88,45 @@ function withoutLines({ W, H, grey }, mask) {
   }
   return { W, H, grey: out };
 }
+/**
+ * The separate bits of print in an area: subject in the middle, room and teacher in the
+ * corners. Cuts along empty columns first, then empty rows, until nothing splits.
+ */
+function piecesOf({ W, H, grey }, mask, area, wide = 24) {
+  const ink = (x, y) => { const k = y * W + x; return grey[k] < 200 && !mask[k] && !mask[k - 1] && !mask[k + 1] && !mask[k - W] && !mask[k + W]; };
+  const out = [];
+  const cut = (x0, y0, x1, y1, depth) => {
+    const cols = new Uint16Array(x1 - x0), rows = new Uint16Array(y1 - y0);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (ink(x, y)) { cols[x - x0]++; rows[y - y0]++; }
+    const runs = (line, gap) => { const r = []; let from = -1, last = -1; line.forEach((n, i) => { if (!n) return; if (from >= 0 && i - last > gap) { r.push([from, last]); from = i; } if (from < 0) from = i; last = i; }); if (from >= 0) r.push([from, last]); return r; };
+    const across = runs(cols, wide), down = runs(rows, 1);
+    if (!across.length) return;
+    if (depth < 8 && across.length > 1) { for (const [a, b] of across) cut(x0 + a, y0, x0 + b + 1, y1, depth + 1); return; }
+    if (depth < 8 && down.length > 1) {
+      // The dot of an "i" isn't a line of its own
+      const lines = []; for (const r of down) { const p = lines[lines.length - 1]; if (p && (r[0] - p[1] <= 2 || Math.min(r[1] - r[0], p[1] - p[0]) < 5)) p[1] = r[1]; else lines.push([...r]); }
+      if (lines.length > 1) { for (const [a, b] of lines) cut(x0, y0 + a, x1, y0 + b + 1, depth + 1); return; }
+    }
+    const box = { x0: x0 + across[0][0], x1: x0 + across[0][1] + 1, y0: y0 + down[0][0], y1: y0 + down[down.length - 1][1] + 1 };
+    if (box.y1 - box.y0 >= 6 && box.x1 - box.x0 >= 3) out.push(box);
+  };
+  cut(Math.max(2, Math.round(area.x0)), Math.max(2, Math.round(area.y0)), Math.min(W - 2, Math.round(area.x1)), Math.min(H - 2, Math.round(area.y1)), 0);
+  return out;
+}
+
+/** One bit of print from the untouched picture: no neighbours, no ruled line, full contrast */
+function snippet({ W, grey }, b, area, times) {
+  const x0 = Math.max(area.x0 + 1, b.x0 - 4), x1 = Math.min(area.x1 - 1, b.x1 + 4), y0 = Math.max(area.y0 + 1, b.y0 - 2), y1 = Math.min(area.y1, b.y1 + 2), w = x1 - x0, h = y1 - y0, cut = new Uint8Array(w * h);
+  let low = 255;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = grey[(y0 + y) * W + x0 + x]; cut[y * w + x] = v; if (v < low) low = v; }
+  const top = Math.max(low + 40, 245);
+  for (let i = 0; i < cut.length; i++) cut[i] = Math.max(0, Math.min(255, ((cut[i] - low) * 255) / (top - low)));
+  // Rows at the edge that are dark all the way along are the box's own border
+  const line = (y) => { let n = 0; for (let x = 0; x < w; x++) if (cut[y * w + x] < 215) n++; return n > w * 0.88; };
+  for (const [from, step] of [[h - 1, -1], [0, 1]]) for (let y = from, k = 0; k < 4; y += step, k++) if (line(y)) for (let q = from; q !== y + step; q += step) cut.fill(255, q * w, q * w + w);
+  return enlarged({ W: w, grey: cut }, { x0: -2, y0: -1, x1: w + 1, y1: h }, times);
+}
+
 /** One box on its own, enlarged with a clean margin: small print reads far better this way */
 function enlarged({ W, grey }, b, times) {
   const x0 = b.x0 + 2, y0 = b.y0 + 1, w = b.x1 - b.x0 - 3, h = b.y1 - b.y0 - 1, pad = 16, OW = Math.round(w * times) + pad * 2, OH = Math.round(h * times) + pad * 2, out = new Uint8Array(OW * OH).fill(255);
@@ -97,4 +136,4 @@ function enlarged({ W, grey }, b, times) {
   }
   return { W: OW, H: OH, grey: out };
 }
-module.exports = { enlarged, tiltOf, rotated, findCells, withoutLines };
+module.exports = { snippet, piecesOf, enlarged, tiltOf, rotated, findCells, withoutLines };
